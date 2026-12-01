@@ -8,6 +8,20 @@
   to = "/client/index.html"
   status = 200
 
+# Group planner demo: its own Netlify project (makeplans-demo), shown at sireneum.com/makeplans-demo/ through this proxy.
+# The app is built for that folder (site.json basePath), so its pages, files and /api calls all stay under it.
+[[redirects]]
+  from = "/makeplans-demo"
+  to = "/makeplans-demo/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/makeplans-demo/*"
+  to = "https://makeplans-demo.netlify.app/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
