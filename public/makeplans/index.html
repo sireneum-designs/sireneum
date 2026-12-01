@@ -83,7 +83,12 @@
   .tools { margin-top: 0 !important; }
   .own { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
   .madlibs { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 16px 16px 2px; }
-  .madlibs p { margin: 0 0 14px; font-size: 17px; line-height: 2.1; }
+  .madlibs { padding: 16px; display: grid; gap: 18px; }
+  #madlibs { padding: 0; } #madlibs .madlibs { border: 0; } #madlibs .small-note { padding: 0 16px 14px; }
+  .blank { display: grid; gap: 6px; font-size: 17px; line-height: 1.4; }
+  .blank textarea { min-height: 0; resize: none; padding: 4px 0 6px; border: 0; border-bottom: 1.5px solid var(--ink); border-radius: 0; background: transparent;
+    font: 600 17px/1.4 Inter, sans-serif; overflow: hidden; }
+  .blank textarea:focus { outline: none; border-bottom-color: var(--taupe); }
   .pics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .pic { aspect-ratio: 4 / 3; border: 1.5px dashed var(--taupe); border-radius: var(--r); background: var(--card); cursor: pointer; display: grid; place-items: center; overflow: hidden; position: relative; }
   .pic-in { display: grid; place-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
@@ -128,9 +133,9 @@
     <h2><span class="n">3</span>The feel</h2>
     <p class="hint">Fill in the blanks. Any words work.</p>
     <div class="madlibs">
-      <p>When I imagine our time together, it feels <input id="ml-0" maxlength="24" placeholder="______" autocomplete="off">.</p>
-      <p>This group feels like <input id="ml-1" maxlength="24" placeholder="______" autocomplete="off">.</p>
-      <p>If our plans had a weather report, it would say <input id="ml-2" maxlength="24" placeholder="______" autocomplete="off">.</p>
+      <label class="blank"><span>When I imagine our time together, it feels…</span><textarea id="ml-0" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
+      <label class="blank"><span>This group feels like…</span><textarea id="ml-1" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
+      <label class="blank"><span>If our plans had a weather report, it would say…</span><textarea id="ml-2" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
     </div>
     <p class="sub">Inspiration (optional)</p>
     <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood.</p>
@@ -168,8 +173,12 @@
       </div>
     </div>
     <div class="dropbox" id="madlibs" hidden>
-      <p id="ml-words" style="margin:0 0 8px"></p>
-      <p class="small-note">We'll turn your words into colors. The preview is our first guess; we fine-tune it when we build.</p>
+      <div class="madlibs">
+        <label class="blank"><span>Our plans are like a ___ road trip.</span><textarea id="mc-0" rows="1" maxlength="60" placeholder="Type a word"></textarea></label>
+        <label class="blank"><span>This group's playlist is mostly ___ songs.</span><textarea id="mc-1" rows="1" maxlength="60" placeholder="Type a word"></textarea></label>
+        <label class="blank"><span>If this group were a sweater, it would be a ___ one.</span><textarea id="mc-2" rows="1" maxlength="60" placeholder="Type a word"></textarea></label>
+      </div>
+      <p class="small-note" style="margin-top:12px">Colors to be decided: we'll choose a palette from your words when we build.</p>
     </div>
     <p class="sub">Light or dark</p>
     <div class="seg" id="mode"></div>

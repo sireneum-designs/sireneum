@@ -1,6 +1,6 @@
 // Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
 // The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
-import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex, wordsPalette } from "./themes.js";
+import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex, customPalette } from "./themes.js";
 import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
 import { icon, EMBLEMS, installSketchFilter } from "./icons.js";
 
@@ -18,6 +18,7 @@ const A = {
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
   theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
   feel: ["", "", ""], pictures: 0,
+  madlibs: ["", "", ""],
   domain: { kind: "free", name: "" },
   firstEvent: { title: "", start: "", end: "", where: "" },
   owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
@@ -48,12 +49,9 @@ function draw() {
   const STANDARD = ["sage", "ocean", "sand"];
   $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
   const customC = A.theme.colors || { accent: "#B5A08C", accent2: "#0A0906", bg: "#F0ECE4" };
-  const mlFilled = A.feel.some((w) => w.trim());
+
   $("palette-more").innerHTML = `<button type="button" data-k="custom" aria-pressed="${A.theme.palette === "custom"}">${swatch(customC)}Custom</button>`
-    + `<button type="button" data-k="madlibs" aria-pressed="${A.theme.palette === "madlibs"}">${mlFilled ? swatch(wordsPalette(A.feel)) : `<span class="ml">A _ _ _ B</span>`}Mad Libs Style</button>`;
-  $("ml-words").innerHTML = mlFilled
-    ? `From your blanks: <b>${A.feel.filter(Boolean).map(esc).join(", ")}</b>. <button type="button" class="linkback" data-go="feel">Change</button>`
-    : `This uses your answers on <b>The feel</b>, which are blank. <button type="button" class="linkback" data-go="feel">Fill them in</button>`;
+    + `<button type="button" data-k="madlibs" aria-pressed="${A.theme.palette === "madlibs"}">${GRAY_SWATCH}Mad Libs Style</button>`;
   const own = A.theme.palette === "custom";
   $("custom-colors").hidden = !own;
   $("madlibs").hidden = A.theme.palette !== "madlibs";
@@ -71,7 +69,7 @@ function draw() {
   preview();
 }
 function preview() {
-  const p = paletteOf(A.theme), dark = A.theme.mode === "dark" || (A.theme.mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const p = shownPalette(), dark = A.theme.mode === "dark" || (A.theme.mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   const c = dark ? p.dark : p.light, f = FONTS[A.theme.font], s = $("ph").style;
   for (const [k, v] of Object.entries({ bg: c.bg, surface: c.surface, line: c.line, accent: c.accent, text: c.text, strong: c.strong, muted: c.muted, on: dark ? c.bg : "#fff" })) s.setProperty(`--p-${k}`, v);
   s.setProperty("--p-r", CORNERS[A.theme.corners]);
@@ -79,6 +77,11 @@ function preview() {
   s.setProperty("--p-body", `"${f.body}", sans-serif`);
   $("ph-k").innerHTML = `${icon(A.emblem, { size: 14, stroke: 2.4 })} ${esc(A.name || "Our planner")}`;
 }
+
+// Mad Libs colors are decided by us later, so everything shows them in grays until then.
+const GRAYS = { accent: "#4A4A4A", accent2: "#9A9A9A", bg: "#F1F1F1" };
+const GRAY_SWATCH = `<span class="chips3"><span style="background:${GRAYS.accent}"></span><span style="background:${GRAYS.accent2}"></span><span style="background:${GRAYS.bg}"></span></span>`;
+const shownPalette = () => (A.theme.palette === "madlibs" ? customPalette(GRAYS) : paletteOf(A.theme));
 
 // Single-choice rows (data-one) and multi-choice rows, by container id.
 const handlers = {
@@ -115,7 +118,10 @@ for (const k of ["accent", "accent2", "bg"]) {
   });
 }
 bind("lookNote", (v) => { A.lookNote = v; });
-[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { A.feel[i] = A.theme.words[i] = e.target.value.trim(); }));
+// The blanks grow with what's typed, so longer answers stay readable.
+const grow = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
+[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { grow(e.target); A.feel[i] = e.target.value.trim(); }));
+[0, 1, 2].forEach((i) => $(`mc-${i}`).addEventListener("input", (e) => { grow(e.target); A.madlibs[i] = A.theme.words[i] = e.target.value.trim(); }));
 // Jump back to an earlier screen from a link (the Mad Libs box points at The feel).
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-go]");
@@ -182,7 +188,7 @@ $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 const need = {
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
-  look: () => (A.theme.palette === "madlibs" && !A.feel.some(Boolean) ? "Mad Libs Style uses your blanks on The feel. Fill in at least one, or pick other colors." : ""),
+  look: () => (A.theme.palette === "madlibs" && !A.madlibs.some(Boolean) ? "Fill in at least one Mad Libs blank, or pick other colors." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
 function show() {
@@ -203,7 +209,7 @@ function summary() {
     ["calendar", `<span class="inl">${t}</span>`],
     ...(A.feel.some(Boolean) || A.pictures ? [["sun", [A.feel.filter(Boolean).map(esc).join(" · "), A.pictures && `${A.pictures} picture${A.pictures > 1 ? "s" : ""}`].filter(Boolean).join(" · ")]] : []),
     ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
-    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? "Mad Libs colors" : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
+    ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
@@ -212,7 +218,7 @@ function summary() {
 }
 async function send() {
   $("err").textContent = "";
-  A.theme.words = [...A.feel];
+  A.theme.words = [...A.madlibs];
   const body = new FormData();
   for (const [k, v] of Object.entries({ "form-name": "planner-setup", group: A.name, email: A.owner.email,
     summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "" })) body.append(k, v);
