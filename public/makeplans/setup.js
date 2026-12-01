@@ -1,49 +1,58 @@
 // Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
 // The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
-import { PALETTES, FONTS, CORNERS } from "./themes.js";
+import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex } from "./themes.js";
 import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
+import { icon, EMBLEMS, installSketchFilter } from "./icons.js";
+
+installSketchFilter();
+const ic = (k, size = 40) => icon(k, { size });
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix";
 
 const A = {
-  name: "", emoji: "🌿", size: "6-10",
+  name: "", emblem: "leaf", size: "6-10",
   types: ["trip", "dinner", "holiday"],
   tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
-  theme: { palette: "sage", mode: "light", font: "friendly", corners: "round" }, lookNote: "",
+  theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null }, lookNote: "",
   domain: { kind: "free", name: "" },
   firstEvent: { title: "", start: "", end: "", where: "" },
   owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
 };
 
-const EMOJIS = ["🌿", "🌲", "🏔️", "🌊", "🌻", "🌵", "🏡", "❤️", "⭐", "🎉", "☀️", "🍂", "🦋", "🐾", "🎄", "🌮", "⛺", "🛶"];
-const SIZES = [["2-5", "👥", "2–5"], ["6-10", "👨‍👩‍👧‍👦", "6–10"], ["11-20", "🧑‍🤝‍🧑", "11–20"], ["20+", "🏟️", "20+"]];
-const STEP_EMOJI = { rooms: "🛏️", rides: "🚗", meals: "🍳", groceries: "🛒", activities: "🥾", bring: "🎒", tab: "💵", photos: "📸" };
-const EXTRAS = [["birthdays", "🎂", "Birthdays"], ["surprises", "🤫", "Surprises", "Hide a plan from someone"], ["payments", "💸", "Pay links", "Venmo, Zelle…"], ["suggestions", "💡", "Idea box", "Ask for app fixes"]];
-const MODES = [["light", "☀️", "Light"], ["dark", "🌙", "Dark"], ["auto", "🌗", "Match phone"]];
-const DOMAINS = [["free", "🆓", "Free", "yourname.netlify.app"], ["custom", "🌐", "Your own", "yourname.com · about $15/yr"]];
+const SIZES = [["2-5", "p2", "2–5"], ["6-10", "p6", "6–10"], ["11-20", "p11", "11–20"], ["20+", "p20", "20+"]];
+const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprises", "Surprises", "Hide a plan from someone"], ["payments", "payments", "Pay links", "Venmo, Zelle…"], ["suggestions", "suggestions", "Idea box", "Ask for app fixes"]];
+const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
+const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
 const STEPS = ["who", "what", "trip", "look", "web", "first", "you", "review", "sent"];
 let at = 0;
 const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
 
 // ---------- building the tiles ----------
-const tile = (key, e, label, small, on) =>
-  `<button type="button" class="tile" data-k="${esc(key)}" aria-pressed="${!!on}"><span class="e">${e}</span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</button>`;
+const tile = (key, ico, label, small, on) =>
+  `<button type="button" class="tile" data-k="${esc(key)}" aria-pressed="${!!on}"><span class="e">${ic(ico)}</span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</button>`;
+const swatch = (c) => `<span class="chips3"><span style="background:${c.accent}"></span><span style="background:${c.accent2}"></span><span style="background:${c.bg}"></span></span>`;
 function draw() {
-  $("emojis").innerHTML = EMOJIS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emoji === e}" aria-label="${e}">${e}</button>`).join("");
+  $("emojis").innerHTML = EMBLEMS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emblem === e}" aria-label="${e}">${ic(e, 36)}</button>`).join("");
   $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
-  $("types").innerHTML = Object.entries(EVENT_TYPES).map(([k, t]) => tile(k, t.emoji, t.label, "", A.types.includes(k))).join("");
+  $("types").innerHTML = Object.entries(EVENT_TYPES).map(([k, t]) => tile(k, k, t.label, "", A.types.includes(k))).join("");
   $("steps").innerHTML = Object.entries(TRIP_STEPS).filter(([k]) => k !== "who")
-    .map(([k, s]) => tile(k, STEP_EMOJI[k] || "•", s.label, "", A.tripSteps.includes(k))).join("");
+    .map(([k, s]) => tile(k, k, s.label, "", A.tripSteps.includes(k))).join("");
   $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
-  $("palettes").innerHTML = Object.entries(PALETTES).map(([k, p]) => {
-    const c = p[A.theme.mode === "dark" ? "dark" : "light"];
-    return `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}"><span class="chips3"><span style="background:${c.accent}"></span><span style="background:${c.accent2}"></span><span style="background:${c.bg}"></span></span>${p.label}</button>`;
-  }).join("");
-  $("mode").innerHTML = MODES.map(([k, e, l]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.mode === k}"><span class="aa">${e}</span>${l}</button>`).join("");
+  const side = A.theme.mode === "dark" ? "dark" : "light";
+  $("palettes").innerHTML = Object.entries(PALETTES).map(([k, p]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(p[side])}${p.label}</button>`).join("")
+    + (A.theme.colors ? `<button type="button" data-k="custom" aria-pressed="${A.theme.palette === "custom"}">${swatch(A.theme.colors)}Your own</button>` : "");
+  const own = A.theme.palette === "custom" && A.theme.colors;
+  $("custom-colors").hidden = !own;
+  if (own) for (const k of ["accent", "accent2", "bg"]) {
+    const v = A.theme.colors[k];
+    if (document.activeElement !== $(`hex-${k}`)) $(`hex-${k}`).value = v;
+    $(`pick-${k}`).value = v;
+  }
+  $("mode").innerHTML = MODES.map(([k, e, l]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.mode === k}"><span class="aa">${ic(e, 30)}</span>${l}</button>`).join("");
   $("fonts").innerHTML = Object.entries(FONTS).map(([k, f]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.font === k}"><span class="aa" style="font-family:'${f.deco}'">Aa</span>${f.label}</button>`).join("");
   $("corners").innerHTML = Object.entries(CORNERS).map(([k, r]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.corners === k}"><span style="width:34px;height:24px;border:3px solid currentColor;border-radius:${parseInt(r) / 2}px"></span>${k[0].toUpperCase() + k.slice(1)}</button>`).join("");
   $("domain").innerHTML = DOMAINS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.domain.kind === k)).join("");
@@ -52,23 +61,28 @@ function draw() {
   preview();
 }
 function preview() {
-  const p = PALETTES[A.theme.palette], dark = A.theme.mode === "dark" || (A.theme.mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const p = paletteOf(A.theme), dark = A.theme.mode === "dark" || (A.theme.mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   const c = dark ? p.dark : p.light, f = FONTS[A.theme.font], s = $("ph").style;
   for (const [k, v] of Object.entries({ bg: c.bg, surface: c.surface, line: c.line, accent: c.accent, text: c.text, strong: c.strong, muted: c.muted, on: dark ? c.bg : "#fff" })) s.setProperty(`--p-${k}`, v);
   s.setProperty("--p-r", CORNERS[A.theme.corners]);
   s.setProperty("--p-deco", `"${f.deco}", sans-serif`);
   s.setProperty("--p-body", `"${f.body}", sans-serif`);
-  $("ph-k").textContent = `${A.emoji} ${A.name || "Our planner"}`;
+  $("ph-k").innerHTML = `${icon(A.emblem, { size: 14, stroke: 2.4 })} ${esc(A.name || "Our planner")}`;
 }
 
 // Single-choice rows (data-one) and multi-choice rows, by container id.
 const handlers = {
-  emojis: (k) => { A.emoji = k; },
+  emojis: (k) => { A.emblem = k; },
   size: (k) => { A.size = k; },
   types: (k) => { A.types = A.types.includes(k) ? A.types.filter((x) => x !== k) : [...A.types, k]; },
   steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
   extras: (k) => { A.features[k] = !A.features[k]; },
   palettes: (k) => { A.theme.palette = k; },
+  "color-tools": (k) => {
+    if (k === "shuffle") A.theme.colors = shufflePalette();
+    if (k === "own" && !A.theme.colors) { const c = PALETTES[A.theme.palette] || PALETTES.sage; A.theme.colors = { accent: c.light.accent, accent2: c.light.accent2, bg: c.light.bg }; }
+    A.theme.palette = "custom";
+  },
   mode: (k) => { A.theme.mode = k; },
   fonts: (k) => { A.theme.font = k; },
   corners: (k) => { A.theme.corners = k; },
@@ -83,6 +97,15 @@ document.addEventListener("click", (ev) => {
 });
 const bind = (id, set) => $(id).addEventListener("input", (e) => { set(e.target.value.trim()); preview(); });
 bind("name", (v) => { A.name = v; });
+// Own colors: a color wheel or a typed hex code, kept in step.
+for (const k of ["accent", "accent2", "bg"]) {
+  $(`pick-${k}`).addEventListener("input", (e) => { A.theme.colors[k] = e.target.value.toUpperCase(); draw(); });
+  $(`hex-${k}`).addEventListener("input", (e) => {
+    const v = e.target.value.trim().replace(/^#?/, "#");
+    e.target.classList.toggle("bad", !isHex(v));
+    if (isHex(v)) { A.theme.colors[k] = v.toUpperCase(); draw(); }
+  });
+}
 bind("lookNote", (v) => { A.lookNote = v; });
 bind("domainName", (v) => { A.domain.name = v.toLowerCase(); });
 bind("subName", (v) => { A.domain.name = v.toLowerCase().replace(/[^a-z0-9-]/g, ""); });
@@ -113,17 +136,17 @@ function show() {
   scrollTo(0, 0);
 }
 function summary() {
-  const t = A.types.map((k) => EVENT_TYPES[k].emoji).join(" ");
+  const t = A.types.map((k) => ic(k, 22)).join(" ");
   const rows = [
-    [A.emoji, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
-    ["🗓️", `${t}`],
-    ...(A.types.includes("trip") ? [["🧳", A.tripSteps.map((k) => STEP_EMOJI[k]).join(" ") || "Just RSVPs"]] : []),
-    ["🎨", `${PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
-    ["🌐", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
-    ...(A.firstEvent.title ? [["📌", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
-    ["👤", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
+    [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
+    ["calendar", `<span class="inl">${t}</span>`],
+    ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
+    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Your own colors" : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
+    ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
+    ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
+    ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
   ];
-  $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${e}</span><span>${h}</span></div>`).join("");
+  $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
 }
 async function send() {
   $("err").textContent = "";
@@ -148,5 +171,9 @@ $("next").addEventListener("click", async () => {
 });
 $("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); });
 
+for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
+$("ico-shuffle").innerHTML = ic("shuffle", 20);
+$("ico-palette").innerHTML = ic("palette", 20);
+$("ico-done").innerHTML = ic("check", 72);
 draw();
 show();
