@@ -40,7 +40,7 @@
     font: 17px Inter, sans-serif; color: var(--ink); text-transform: none; letter-spacing: 0; }
   input:focus, textarea:focus, button:focus-visible { outline: 3px solid color-mix(in srgb, var(--go) 40%, transparent); outline-offset: 1px; border-color: var(--go); }
   textarea { min-height: 96px; resize: vertical; }
-  .row { display: flex; gap: 10px; } .row > * { flex: 1; }
+  .row { display: flex; gap: 10px; } .row > * { flex: 1; min-width: 0; }
   .sub { font: 600 11px/1 Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 26px 0 10px; }
   .sw { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .sw button { border: 1.5px solid var(--line); border-radius: var(--r); background: var(--card); padding: 10px; cursor: pointer; display: grid; gap: 8px; font: 500 13px Inter, sans-serif; color: var(--ink); }
@@ -94,6 +94,12 @@
   .pic-in { display: grid; place-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .pic .x { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--ink); color: var(--bg); font-size: 16px; cursor: pointer; z-index: 1; }
+  .people { display: grid; gap: 8px; }
+  .person { display: grid; grid-template-columns: 1fr 1.4fr 36px; gap: 6px; align-items: center; }
+  .person input { min-height: 46px; font-size: 16px; padding: 10px 12px; }
+  .person input.bad { border-color: #B3412A; background: #FBEDEA; }
+  .person .x { width: 36px; height: 36px; border: 0; background: none; font-size: 20px; color: var(--muted); cursor: pointer; }
+  .addrow { margin-top: 10px; min-height: 44px; padding: 0 14px; border: 1.5px dashed var(--taupe); border-radius: var(--r); background: none; cursor: pointer; font: 500 14px Inter, sans-serif; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
   .linkback { background: none; border: 0; padding: 0; font: 600 14px Inter, sans-serif; color: var(--ink); text-decoration: underline; cursor: pointer; }
   .madlibs input { display: inline-block; width: 9.5em; min-height: 0; padding: 2px 6px; border: 0; border-bottom: 1.5px solid var(--ink); border-radius: 0; background: transparent; font: 600 16px Inter, sans-serif; }
   .madlibs input:focus { outline: none; border-bottom-color: var(--taupe); }
@@ -204,6 +210,10 @@
     <label class="f">What<input id="evTitle" maxlength="80" placeholder="Lake week 2027"></label>
     <div class="row"><label class="f">From<input id="evStart" type="date"></label><label class="f">To<input id="evEnd" type="date"></label></div>
     <label class="f">Where<input id="evWhere" maxlength="200" placeholder="Town, or the rental's address"></label>
+    <p class="sub">Who's invited? (optional)</p>
+    <p class="hint" style="margin-top:-4px">People you add here can sign in right away, no approval needed. Anyone else can ask to join later.</p>
+    <div class="people" id="people"></div>
+    <button type="button" class="addrow" id="add-person"><span id="ico-plus"></span>Another person</button>
   </section>
 
   <section data-step="you">

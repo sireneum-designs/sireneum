@@ -21,6 +21,7 @@ const A = {
   madlibs: ["", "", ""],
   domain: { kind: "free", name: "" },
   firstEvent: { title: "", start: "", end: "", where: "" },
+  invitees: [{ name: "", email: "" }, { name: "", email: "" }],
   owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
 };
 
@@ -190,6 +191,35 @@ bind("evTitle", (v) => { A.firstEvent.title = v; });
 bind("evStart", (v) => { A.firstEvent.start = v; if (!A.firstEvent.end || A.firstEvent.end < v) { A.firstEvent.end = v; $("evEnd").value = v; } });
 bind("evEnd", (v) => { A.firstEvent.end = v; });
 bind("evWhere", (v) => { A.firstEvent.where = v; });
+// Invitees: name + email rows. Only complete rows with a valid email are sent.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function drawPeople() {
+  $("people").innerHTML = A.invitees.map((p, i) => `<div class="person">
+    <input data-p="${i}" data-f="name" value="${esc(p.name)}" maxlength="40" placeholder="Name" aria-label="Name ${i + 1}" autocomplete="off">
+    <input data-p="${i}" data-f="email" value="${esc(p.email)}" maxlength="120" placeholder="Email" aria-label="Email ${i + 1}" type="email" inputmode="email" autocomplete="off" autocapitalize="off">
+    <button type="button" class="x" data-rm="${i}" aria-label="Remove">×</button></div>`).join("");
+}
+$("people").addEventListener("input", (e) => {
+  const t = e.target, p = A.invitees[Number(t.dataset.p)];
+  if (!p) return;
+  p[t.dataset.f] = t.value.trim();
+  if (t.dataset.f === "email") t.classList.toggle("bad", !!t.value.trim() && !EMAIL.test(t.value.trim()));
+});
+$("people").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-rm]");
+  if (!b) return;
+  A.invitees.splice(Number(b.dataset.rm), 1);
+  if (!A.invitees.length) A.invitees.push({ name: "", email: "" });
+  drawPeople();
+});
+$("add-person").addEventListener("click", () => {
+  if (A.invitees.length >= 40) return alert("40 at a time. You can add more in the app.");
+  A.invitees.push({ name: "", email: "" });
+  drawPeople();
+  $("people").lastElementChild.querySelector("input").focus();
+});
+const goodInvitees = () => A.invitees.filter((p) => EMAIL.test(p.email)).map((p) => ({ name: p.name || p.email.split("@")[0], email: p.email.toLowerCase() }));
+drawPeople();
 bind("you", (v) => { A.owner.name = v; });
 bind("email", (v) => { A.owner.email = v.toLowerCase(); });
 bind("admins", (v) => { A.admins = v; });
@@ -205,6 +235,7 @@ const need = {
     if (A.theme.palette === "madlibs") { const fill = surpriseWords(); setMadlibs(A.madlibs.map((w, i) => w || fill[i])); }
     return "";
   },
+  first: () => (A.invitees.some((p) => p.email && !EMAIL.test(p.email)) ? "One of the emails doesn't look right." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
 function show() {
@@ -228,6 +259,7 @@ function summary() {
     ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
+    ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
   ];
   $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
@@ -235,6 +267,7 @@ function summary() {
 async function send() {
   $("err").textContent = "";
   A.theme.words = [...A.madlibs];
+  A.invitees = goodInvitees();
   const body = new FormData();
   for (const [k, v] of Object.entries({ "form-name": "planner-setup", group: A.name, email: A.owner.email,
     summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "" })) body.append(k, v);
@@ -259,6 +292,7 @@ $("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); })
 for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
 $("ico-shuffle").innerHTML = ic("shuffle", 20);
 $("ico-surprise").innerHTML = ic("shuffle", 20);
+$("ico-plus").innerHTML = ic("plus", 18);
 $("ico-done").innerHTML = ic("check", 72);
 draw();
 show();
