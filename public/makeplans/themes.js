@@ -54,8 +54,35 @@ export function shufflePalette(rand = Math.random) {
   const h = Math.round(rand() * 360), h2 = (h + 150 + Math.round(rand() * 60)) % 360;
   return { accent: hsl(h, 30 + rand() * 30, 30 + rand() * 10), accent2: hsl(h2, 55 + rand() * 25, 52 + rand() * 8), bg: hsl(h, 15 + rand() * 20, 95) };
 }
+// "Mad Libs" colors: three adjectives → a palette. Known words carry a hue and a mood; unknown words still give a
+// stable color (hashed), so the same answers always produce the same suggestion. We fine-tune it at setup.
+const WORD_HUES = {
+  // [hue, saturation 0–100, lightness of the main color]
+  sunny: [44, 80, 46], warm: [24, 65, 42], cozy: [20, 45, 36], fiery: [8, 75, 44], spicy: [4, 70, 42], loud: [350, 70, 44], wild: [330, 60, 40],
+  chaotic: [300, 55, 40], fun: [190, 65, 40], silly: [280, 55, 50], sweet: [340, 50, 56], romantic: [345, 55, 42], fancy: [270, 40, 34],
+  calm: [195, 30, 38], chill: [190, 35, 40], peaceful: [170, 25, 38], quiet: [210, 18, 40], sleepy: [235, 25, 42], dreamy: [255, 35, 52],
+  cool: [205, 45, 38], breezy: [185, 45, 42], salty: [200, 50, 34], beachy: [185, 55, 42], tropical: [165, 60, 36], wet: [200, 60, 34],
+  woodsy: [110, 30, 30], earthy: [30, 35, 32], rustic: [22, 40, 32], muddy: [32, 30, 28], outdoorsy: [120, 30, 32], green: [130, 40, 32],
+  classic: [215, 40, 28], elegant: [250, 25, 28], serious: [220, 20, 26], fresh: [150, 50, 38], bright: [52, 85, 46], bold: [0, 70, 40],
+  happy: [48, 85, 50], cheerful: [40, 85, 50], loving: [345, 60, 46], noisy: [12, 70, 46], hungry: [28, 75, 44], messy: [300, 40, 40],
+  crazy: [315, 65, 44], festive: [355, 65, 40], snowy: [205, 25, 46], frosty: [195, 35, 46], spooky: [270, 30, 24], golden: [42, 70, 42],
+};
+const hashHue = (w) => [...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const wordTone = (w) => {
+  const k = String(w || "").trim().toLowerCase().replace(/[^a-z]/g, "");
+  return WORD_HUES[k] || (k ? [hashHue(k), 50, 40] : null);
+};
+export function wordsPalette(words = []) {
+  const [a, b, c] = words.map(wordTone);
+  const m = a || b || c || [150, 32, 36];
+  const acc = b || [(m[0] + 160) % 360, 70, 52];
+  const mood = c || m; // the third word tints the background
+  return { accent: hsl(m[0], m[1], m[2]), accent2: hsl(acc[0], Math.max(acc[1], 55), Math.max(acc[2], 50)), bg: hsl(mood[0], Math.min(mood[1], 35), 95) };
+}
+
 // The palette a site.json theme points at: a named one, or "custom" with theme.colors.
-export const paletteOf = (theme = {}) => (theme.palette === "custom" ? customPalette(theme.colors) : PALETTES[theme.palette] || PALETTES.sage);
+export const paletteOf = (theme = {}) => (theme.palette === "custom" ? customPalette(theme.colors)
+  : theme.palette === "madlibs" ? customPalette(wordsPalette(theme.words || [])) : PALETTES[theme.palette] || PALETTES.sage);
 
 // Google Fonts families for each pair: [headings, body].
 export const FONTS = {

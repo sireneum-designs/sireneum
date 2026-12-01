@@ -1,6 +1,6 @@
 // Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
 // The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
-import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex } from "./themes.js";
+import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex, wordsPalette } from "./themes.js";
 import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
 import { icon, EMBLEMS, installSketchFilter } from "./icons.js";
 
@@ -16,7 +16,7 @@ const A = {
   types: ["trip", "dinner", "holiday"],
   tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
-  theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null }, lookNote: "",
+  theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
   domain: { kind: "free", name: "" },
   firstEvent: { title: "", start: "", end: "", where: "" },
   owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
@@ -43,10 +43,15 @@ function draw() {
     .map(([k, s]) => tile(k, k, s.label, "", A.tripSteps.includes(k))).join("");
   $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
   const side = A.theme.mode === "dark" ? "dark" : "light";
-  $("palettes").innerHTML = Object.entries(PALETTES).map(([k, p]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(p[side])}${p.label}</button>`).join("")
-    + (A.theme.colors ? `<button type="button" data-k="custom" aria-pressed="${A.theme.palette === "custom"}">${swatch(A.theme.colors)}Your own</button>` : "");
-  const own = A.theme.palette === "custom" && A.theme.colors;
+  const STANDARD = ["sage", "ocean", "sand"];
+  $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
+  const customC = A.theme.colors || { accent: "#B5A08C", accent2: "#0A0906", bg: "#F0ECE4" };
+  const mlFilled = A.theme.words.some((w) => w.trim());
+  $("palette-more").innerHTML = `<button type="button" data-k="custom" aria-pressed="${A.theme.palette === "custom"}">${swatch(customC)}Custom</button>`
+    + `<button type="button" data-k="madlibs" aria-pressed="${A.theme.palette === "madlibs"}">${mlFilled ? swatch(wordsPalette(A.theme.words)) : `<span class="ml">A _ _ _ B</span>`}Mad Libs Style</button>`;
+  const own = A.theme.palette === "custom";
   $("custom-colors").hidden = !own;
+  $("madlibs").hidden = A.theme.palette !== "madlibs";
   if (own) for (const k of ["accent", "accent2", "bg"]) {
     const v = A.theme.colors[k];
     if (document.activeElement !== $(`hex-${k}`)) $(`hex-${k}`).value = v;
@@ -78,11 +83,9 @@ const handlers = {
   steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
   extras: (k) => { A.features[k] = !A.features[k]; },
   palettes: (k) => { A.theme.palette = k; },
-  "color-tools": (k) => {
-    if (k === "shuffle") A.theme.colors = shufflePalette();
-    if (k === "own" && !A.theme.colors) { const c = PALETTES[A.theme.palette] || PALETTES.sage; A.theme.colors = { accent: c.light.accent, accent2: c.light.accent2, bg: c.light.bg }; }
-    A.theme.palette = "custom";
-  },
+  // Custom starts from a fresh random set; Mad Libs waits for three words.
+  "palette-more": (k) => { A.theme.palette = k; if (k === "custom" && !A.theme.colors) A.theme.colors = shufflePalette(); },
+  "color-tools": () => { A.theme.colors = shufflePalette(); },
   mode: (k) => { A.theme.mode = k; },
   fonts: (k) => { A.theme.font = k; },
   corners: (k) => { A.theme.corners = k; },
@@ -107,6 +110,12 @@ for (const k of ["accent", "accent2", "bg"]) {
   });
 }
 bind("lookNote", (v) => { A.lookNote = v; });
+[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => {
+  A.theme.words[i] = e.target.value.trim();
+  const sw = document.querySelector('#palette-more [data-k="madlibs"]');
+  sw.firstElementChild.outerHTML = A.theme.words.some(Boolean) ? swatch(wordsPalette(A.theme.words)) : `<span class="ml">A _ _ _ B</span>`;
+  preview();
+}));
 bind("domainName", (v) => { A.domain.name = v.toLowerCase(); });
 bind("subName", (v) => { A.domain.name = v.toLowerCase().replace(/[^a-z0-9-]/g, ""); });
 bind("evTitle", (v) => { A.firstEvent.title = v; });
@@ -123,6 +132,7 @@ $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 const need = {
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
+  look: () => (A.theme.palette === "madlibs" && !A.theme.words.some(Boolean) ? "Fill in at least one blank, or pick other colors." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
 function show() {
@@ -141,7 +151,7 @@ function summary() {
     [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
     ["calendar", `<span class="inl">${t}</span>`],
     ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
-    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Your own colors" : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
+    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.theme.words.filter(Boolean).join(", "))}` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
@@ -173,7 +183,6 @@ $("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); })
 
 for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
 $("ico-shuffle").innerHTML = ic("shuffle", 20);
-$("ico-palette").innerHTML = ic("palette", 20);
 $("ico-done").innerHTML = ic("check", 72);
 draw();
 show();
