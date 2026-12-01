@@ -1,0 +1,152 @@
+// Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
+// The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
+import { PALETTES, FONTS, CORNERS } from "./themes.js";
+import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix";
+
+const A = {
+  name: "", emoji: "🌿", size: "6-10",
+  types: ["trip", "dinner", "holiday"],
+  tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
+  features: { birthdays: true, surprises: true, payments: true, suggestions: false },
+  theme: { palette: "sage", mode: "light", font: "friendly", corners: "round" }, lookNote: "",
+  domain: { kind: "free", name: "" },
+  firstEvent: { title: "", start: "", end: "", where: "" },
+  owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
+};
+
+const EMOJIS = ["🌿", "🌲", "🏔️", "🌊", "🌻", "🌵", "🏡", "❤️", "⭐", "🎉", "☀️", "🍂", "🦋", "🐾", "🎄", "🌮", "⛺", "🛶"];
+const SIZES = [["2-5", "👥", "2–5"], ["6-10", "👨‍👩‍👧‍👦", "6–10"], ["11-20", "🧑‍🤝‍🧑", "11–20"], ["20+", "🏟️", "20+"]];
+const STEP_EMOJI = { rooms: "🛏️", rides: "🚗", meals: "🍳", groceries: "🛒", activities: "🥾", bring: "🎒", tab: "💵", photos: "📸" };
+const EXTRAS = [["birthdays", "🎂", "Birthdays"], ["surprises", "🤫", "Surprises", "Hide a plan from someone"], ["payments", "💸", "Pay links", "Venmo, Zelle…"], ["suggestions", "💡", "Idea box", "Ask for app fixes"]];
+const MODES = [["light", "☀️", "Light"], ["dark", "🌙", "Dark"], ["auto", "🌗", "Match phone"]];
+const DOMAINS = [["free", "🆓", "Free", "yourname.netlify.app"], ["custom", "🌐", "Your own", "yourname.com · about $15/yr"]];
+
+const STEPS = ["who", "what", "trip", "look", "web", "first", "you", "review", "sent"];
+let at = 0;
+const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
+
+// ---------- building the tiles ----------
+const tile = (key, e, label, small, on) =>
+  `<button type="button" class="tile" data-k="${esc(key)}" aria-pressed="${!!on}"><span class="e">${e}</span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</button>`;
+function draw() {
+  $("emojis").innerHTML = EMOJIS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emoji === e}" aria-label="${e}">${e}</button>`).join("");
+  $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
+  $("types").innerHTML = Object.entries(EVENT_TYPES).map(([k, t]) => tile(k, t.emoji, t.label, "", A.types.includes(k))).join("");
+  $("steps").innerHTML = Object.entries(TRIP_STEPS).filter(([k]) => k !== "who")
+    .map(([k, s]) => tile(k, STEP_EMOJI[k] || "•", s.label, "", A.tripSteps.includes(k))).join("");
+  $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
+  $("palettes").innerHTML = Object.entries(PALETTES).map(([k, p]) => {
+    const c = p[A.theme.mode === "dark" ? "dark" : "light"];
+    return `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}"><span class="chips3"><span style="background:${c.accent}"></span><span style="background:${c.accent2}"></span><span style="background:${c.bg}"></span></span>${p.label}</button>`;
+  }).join("");
+  $("mode").innerHTML = MODES.map(([k, e, l]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.mode === k}"><span class="aa">${e}</span>${l}</button>`).join("");
+  $("fonts").innerHTML = Object.entries(FONTS).map(([k, f]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.font === k}"><span class="aa" style="font-family:'${f.deco}'">Aa</span>${f.label}</button>`).join("");
+  $("corners").innerHTML = Object.entries(CORNERS).map(([k, r]) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.corners === k}"><span style="width:34px;height:24px;border:3px solid currentColor;border-radius:${parseInt(r) / 2}px"></span>${k[0].toUpperCase() + k.slice(1)}</button>`).join("");
+  $("domain").innerHTML = DOMAINS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.domain.kind === k)).join("");
+  $("domain-want").hidden = A.domain.kind !== "custom";
+  $("sub-want").hidden = A.domain.kind !== "free";
+  preview();
+}
+function preview() {
+  const p = PALETTES[A.theme.palette], dark = A.theme.mode === "dark" || (A.theme.mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const c = dark ? p.dark : p.light, f = FONTS[A.theme.font], s = $("ph").style;
+  for (const [k, v] of Object.entries({ bg: c.bg, surface: c.surface, line: c.line, accent: c.accent, text: c.text, strong: c.strong, muted: c.muted, on: dark ? c.bg : "#fff" })) s.setProperty(`--p-${k}`, v);
+  s.setProperty("--p-r", CORNERS[A.theme.corners]);
+  s.setProperty("--p-deco", `"${f.deco}", sans-serif`);
+  s.setProperty("--p-body", `"${f.body}", sans-serif`);
+  $("ph-k").textContent = `${A.emoji} ${A.name || "Our planner"}`;
+}
+
+// Single-choice rows (data-one) and multi-choice rows, by container id.
+const handlers = {
+  emojis: (k) => { A.emoji = k; },
+  size: (k) => { A.size = k; },
+  types: (k) => { A.types = A.types.includes(k) ? A.types.filter((x) => x !== k) : [...A.types, k]; },
+  steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
+  extras: (k) => { A.features[k] = !A.features[k]; },
+  palettes: (k) => { A.theme.palette = k; },
+  mode: (k) => { A.theme.mode = k; },
+  fonts: (k) => { A.theme.font = k; },
+  corners: (k) => { A.theme.corners = k; },
+  domain: (k) => { A.domain.kind = k; },
+};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-k]");
+  const box = b?.parentElement;
+  if (!b || !handlers[box.id]) return;
+  handlers[box.id](b.dataset.k);
+  draw();
+});
+const bind = (id, set) => $(id).addEventListener("input", (e) => { set(e.target.value.trim()); preview(); });
+bind("name", (v) => { A.name = v; });
+bind("lookNote", (v) => { A.lookNote = v; });
+bind("domainName", (v) => { A.domain.name = v.toLowerCase(); });
+bind("subName", (v) => { A.domain.name = v.toLowerCase().replace(/[^a-z0-9-]/g, ""); });
+bind("evTitle", (v) => { A.firstEvent.title = v; });
+bind("evStart", (v) => { A.firstEvent.start = v; if (!A.firstEvent.end || A.firstEvent.end < v) { A.firstEvent.end = v; $("evEnd").value = v; } });
+bind("evEnd", (v) => { A.firstEvent.end = v; });
+bind("evWhere", (v) => { A.firstEvent.where = v; });
+bind("you", (v) => { A.owner.name = v; });
+bind("email", (v) => { A.owner.email = v.toLowerCase(); });
+bind("admins", (v) => { A.admins = v; });
+bind("notes", (v) => { A.notes = v; });
+$("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
+
+// ---------- moving between screens ----------
+const need = {
+  who: () => (A.name ? "" : "Give your group a name."),
+  what: () => (A.types.length ? "" : "Pick at least one."),
+  you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
+};
+function show() {
+  const list = visible(), key = list[at];
+  for (const s of document.querySelectorAll("section[data-step]")) s.classList.toggle("here", s.dataset.step === key);
+  $("bar").innerHTML = list.slice(0, -1).map((_, i) => `<i class="${i <= at ? "on" : ""}"></i>`).join("");
+  $("back").hidden = at === 0 || key === "sent";
+  $("next").hidden = key === "sent";
+  $("next").textContent = key === "review" ? "Send it" : "Next";
+  if (key === "review") summary();
+  scrollTo(0, 0);
+}
+function summary() {
+  const t = A.types.map((k) => EVENT_TYPES[k].emoji).join(" ");
+  const rows = [
+    [A.emoji, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
+    ["🗓️", `${t}`],
+    ...(A.types.includes("trip") ? [["🧳", A.tripSteps.map((k) => STEP_EMOJI[k]).join(" ") || "Just RSVPs"]] : []),
+    ["🎨", `${PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
+    ["🌐", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
+    ...(A.firstEvent.title ? [["📌", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
+    ["👤", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
+  ];
+  $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${e}</span><span>${h}</span></div>`).join("");
+}
+async function send() {
+  $("err").textContent = "";
+  const body = new URLSearchParams({
+    "form-name": "planner-setup", group: A.name, email: A.owner.email,
+    summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "",
+  });
+  // Post to this page's own folder (a real static path, so Netlify Forms takes it before any site-wide rewrite).
+  const r = await fetch(new URL("./", document.baseURI), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }).catch(() => null);
+  if (!r?.ok) throw new Error("Couldn't send. Check your connection and try again.");
+}
+$("next").addEventListener("click", async () => {
+  const key = visible()[at];
+  const msg = need[key]?.();
+  if (msg) { alert(msg); return; }
+  if (key === "review") {
+    $("next").disabled = true;
+    try { await send(); } catch (e) { $("err").textContent = e.message; $("next").disabled = false; return; }
+  }
+  at = Math.min(at + 1, visible().length - 1);
+  show();
+});
+$("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); });
+
+draw();
+show();
