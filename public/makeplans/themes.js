@@ -68,9 +68,11 @@ const WORD_HUES = {
   crazy: [315, 65, 44], festive: [355, 65, 40], snowy: [205, 25, 46], frosty: [195, 35, 46], spooky: [270, 30, 24], golden: [42, 70, 42],
 };
 const hashHue = (w) => [...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+// A whole answer ("chaotic in a fun way") uses its first known word; otherwise the phrase is hashed.
 const wordTone = (w) => {
-  const k = String(w || "").trim().toLowerCase().replace(/[^a-z]/g, "");
-  return WORD_HUES[k] || (k ? [hashHue(k), 50, 40] : null);
+  const words = String(w || "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  for (const k of words) if (WORD_HUES[k]) return WORD_HUES[k];
+  return words.length ? [hashHue(words.join("")), 50, 40] : null;
 };
 export function wordsPalette(words = []) {
   const [a, b, c] = words.map(wordTone);

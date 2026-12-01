@@ -115,7 +115,9 @@ for (const k of ["accent", "accent2", "bg"]) {
   });
 }
 bind("lookNote", (v) => { A.lookNote = v; });
-[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { A.feel[i] = A.theme.words[i] = e.target.value.trim(); }));
+// The blanks grow with what's typed, so longer answers stay readable.
+const grow = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
+[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { grow(e.target); A.feel[i] = A.theme.words[i] = e.target.value.trim(); }));
 // Jump back to an earlier screen from a link (the Mad Libs box points at The feel).
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-go]");
