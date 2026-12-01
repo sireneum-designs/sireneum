@@ -78,6 +78,17 @@ function preview() {
   $("ph-k").innerHTML = `${icon(A.emblem, { size: 14, stroke: 2.4 })} ${esc(A.name || "Our planner")}`;
 }
 
+// A bank of adjectives for "Surprise me" and for blanks left empty.
+const ADJECTIVES = ["sunny", "cozy", "breezy", "golden", "chaotic", "mellow", "sparkly", "rustic", "salty", "dreamy", "spicy", "frosty",
+  "wild", "peaceful", "festive", "woodsy", "bright", "lazy", "bold", "tropical", "earthy", "cheerful", "moody", "zesty", "fuzzy", "elegant"];
+function surpriseWords() {
+  const pool = [...ADJECTIVES];
+  return [0, 1, 2].map(() => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+}
+function setMadlibs(words) {
+  words.forEach((w, i) => { A.madlibs[i] = A.theme.words[i] = w; const t = $(`mc-${i}`); t.value = w; grow(t); });
+}
+
 // Mad Libs colors are decided by us later, so everything shows them in grays until then.
 const GRAYS = { accent: "#4A4A4A", accent2: "#9A9A9A", bg: "#F1F1F1" };
 const GRAY_SWATCH = `<span class="chips3"><span style="background:${GRAYS.accent}"></span><span style="background:${GRAYS.accent2}"></span><span style="background:${GRAYS.bg}"></span></span>`;
@@ -121,6 +132,7 @@ bind("lookNote", (v) => { A.lookNote = v; });
 // The blanks grow with what's typed, so longer answers stay readable.
 const grow = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
 [0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { grow(e.target); A.feel[i] = e.target.value.trim(); }));
+$("ml-surprise").addEventListener("click", () => setMadlibs(surpriseWords()));
 [0, 1, 2].forEach((i) => $(`mc-${i}`).addEventListener("input", (e) => { grow(e.target); A.madlibs[i] = A.theme.words[i] = e.target.value.trim(); }));
 // Jump back to an earlier screen from a link (the Mad Libs box points at The feel).
 document.addEventListener("click", (ev) => {
@@ -188,7 +200,11 @@ $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 const need = {
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
-  look: () => (A.theme.palette === "madlibs" && !A.madlibs.some(Boolean) ? "Fill in at least one Mad Libs blank, or pick other colors." : ""),
+  // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
+  look: () => {
+    if (A.theme.palette === "madlibs") { const fill = surpriseWords(); setMadlibs(A.madlibs.map((w, i) => w || fill[i])); }
+    return "";
+  },
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
 function show() {
@@ -242,6 +258,7 @@ $("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); })
 
 for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
 $("ico-shuffle").innerHTML = ic("shuffle", 20);
+$("ico-surprise").innerHTML = ic("shuffle", 20);
 $("ico-done").innerHTML = ic("check", 72);
 draw();
 show();
