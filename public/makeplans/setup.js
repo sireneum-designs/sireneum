@@ -17,6 +17,7 @@ const A = {
   tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
   theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
+  feel: ["", "", ""], pictures: 0,
   domain: { kind: "free", name: "" },
   firstEvent: { title: "", start: "", end: "", where: "" },
   owner: { name: "", email: "" }, admins: "", notes: "", timezone: tz,
@@ -27,7 +28,8 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["who", "what", "trip", "look", "web", "first", "you", "review", "sent"];
+const STEPS = ["who", "what", "feel", "trip", "look", "web", "first", "you", "review", "sent"];
+const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
 const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
 
@@ -46,9 +48,12 @@ function draw() {
   const STANDARD = ["sage", "ocean", "sand"];
   $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
   const customC = A.theme.colors || { accent: "#B5A08C", accent2: "#0A0906", bg: "#F0ECE4" };
-  const mlFilled = A.theme.words.some((w) => w.trim());
+  const mlFilled = A.feel.some((w) => w.trim());
   $("palette-more").innerHTML = `<button type="button" data-k="custom" aria-pressed="${A.theme.palette === "custom"}">${swatch(customC)}Custom</button>`
-    + `<button type="button" data-k="madlibs" aria-pressed="${A.theme.palette === "madlibs"}">${mlFilled ? swatch(wordsPalette(A.theme.words)) : `<span class="ml">A _ _ _ B</span>`}Mad Libs Style</button>`;
+    + `<button type="button" data-k="madlibs" aria-pressed="${A.theme.palette === "madlibs"}">${mlFilled ? swatch(wordsPalette(A.feel)) : `<span class="ml">A _ _ _ B</span>`}Mad Libs Style</button>`;
+  $("ml-words").innerHTML = mlFilled
+    ? `From your blanks: <b>${A.feel.filter(Boolean).map(esc).join(", ")}</b>. <button type="button" class="linkback" data-go="feel">Change</button>`
+    : `This uses your answers on <b>The feel</b>, which are blank. <button type="button" class="linkback" data-go="feel">Fill them in</button>`;
   const own = A.theme.palette === "custom";
   $("custom-colors").hidden = !own;
   $("madlibs").hidden = A.theme.palette !== "madlibs";
@@ -110,12 +115,57 @@ for (const k of ["accent", "accent2", "bg"]) {
   });
 }
 bind("lookNote", (v) => { A.lookNote = v; });
-[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => {
-  A.theme.words[i] = e.target.value.trim();
-  const sw = document.querySelector('#palette-more [data-k="madlibs"]');
-  sw.firstElementChild.outerHTML = A.theme.words.some(Boolean) ? swatch(wordsPalette(A.theme.words)) : `<span class="ml">A _ _ _ B</span>`;
-  preview();
-}));
+[0, 1, 2].forEach((i) => $(`ml-${i}`).addEventListener("input", (e) => { A.feel[i] = A.theme.words[i] = e.target.value.trim(); }));
+// Jump back to an earlier screen from a link (the Mad Libs box points at The feel).
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-go]");
+  if (!b) return;
+  at = visible().indexOf(b.dataset.go);
+  show();
+});
+// Inspiration pictures: shrunk in the browser to 1600 px JPEGs, so two always fit Netlify's 8 MB form limit.
+const PIC_EMPTY = () => `${ic("photos", 34)}<span>Add a picture</span>`;
+function shrink(file, max = 1600) {
+  return new Promise((ok, no) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't read that picture."))), "image/jpeg", 0.82);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => no(new Error("Couldn't read that picture."));
+    img.src = URL.createObjectURL(file);
+  });
+}
+function drawPic(i) {
+  const box = document.querySelector(`.pic[data-i="${i}"]`);
+  box.querySelector("img")?.remove(); box.querySelector(".x")?.remove();
+  $(`pic-in-${i}`).innerHTML = PICS[i] ? "" : PIC_EMPTY();
+  if (PICS[i]) {
+    box.insertAdjacentHTML("beforeend", `<img alt="Inspiration picture ${i + 1}"><button type="button" class="x" data-del="${i}" aria-label="Remove picture">×</button>`);
+    box.querySelector("img").src = URL.createObjectURL(PICS[i]);
+  }
+  A.pictures = PICS.filter(Boolean).length;
+}
+[0, 1].forEach((i) => {
+  drawPic(i);
+  $(`pic-${i}`).addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { PICS[i] = await shrink(f); } catch (err) { alert(err.message); }
+    e.target.value = "";
+    drawPic(i);
+  });
+});
+document.addEventListener("click", (ev) => {
+  const x = ev.target.closest("[data-del]");
+  if (!x) return;
+  ev.preventDefault();
+  PICS[Number(x.dataset.del)] = null;
+  drawPic(Number(x.dataset.del));
+});
 bind("domainName", (v) => { A.domain.name = v.toLowerCase(); });
 bind("subName", (v) => { A.domain.name = v.toLowerCase().replace(/[^a-z0-9-]/g, ""); });
 bind("evTitle", (v) => { A.firstEvent.title = v; });
@@ -132,7 +182,7 @@ $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 const need = {
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
-  look: () => (A.theme.palette === "madlibs" && !A.theme.words.some(Boolean) ? "Fill in at least one blank, or pick other colors." : ""),
+  look: () => (A.theme.palette === "madlibs" && !A.feel.some(Boolean) ? "Mad Libs Style uses your blanks on The feel. Fill in at least one, or pick other colors." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
 function show() {
@@ -142,6 +192,7 @@ function show() {
   $("back").hidden = at === 0 || key === "sent";
   $("next").hidden = key === "sent";
   $("next").textContent = key === "review" ? "Send it" : "Next";
+  if (key === "look") draw();
   if (key === "review") summary();
   scrollTo(0, 0);
 }
@@ -150,8 +201,9 @@ function summary() {
   const rows = [
     [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
     ["calendar", `<span class="inl">${t}</span>`],
+    ...(A.feel.some(Boolean) || A.pictures ? [["sun", [A.feel.filter(Boolean).map(esc).join(" · "), A.pictures && `${A.pictures} picture${A.pictures > 1 ? "s" : ""}`].filter(Boolean).join(" · ")]] : []),
     ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
-    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.theme.words.filter(Boolean).join(", "))}` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
+    ["palette", `${swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? "Mad Libs colors" : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
@@ -160,12 +212,13 @@ function summary() {
 }
 async function send() {
   $("err").textContent = "";
-  const body = new URLSearchParams({
-    "form-name": "planner-setup", group: A.name, email: A.owner.email,
-    summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "",
-  });
+  A.theme.words = [...A.feel];
+  const body = new FormData();
+  for (const [k, v] of Object.entries({ "form-name": "planner-setup", group: A.name, email: A.owner.email,
+    summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "" })) body.append(k, v);
+  PICS.forEach((b, i) => { if (b) body.append(`inspiration${i + 1}`, b, `inspiration-${i + 1}.jpg`); });
   // Post to this page's own folder (a real static path, so Netlify Forms takes it before any site-wide rewrite).
-  const r = await fetch(new URL("./", document.baseURI), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }).catch(() => null);
+  const r = await fetch(new URL("./", document.baseURI), { method: "POST", body }).catch(() => null);
   if (!r?.ok) throw new Error("Couldn't send. Check your connection and try again.");
 }
 $("next").addEventListener("click", async () => {

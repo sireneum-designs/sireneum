@@ -82,7 +82,14 @@
   .dropbox[hidden] { display: none; }
   .tools { margin-top: 0 !important; }
   .own { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
-  .madlibs p { margin: 0 0 14px; font-size: 16px; line-height: 2; }
+  .madlibs { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 16px 16px 2px; }
+  .madlibs p { margin: 0 0 14px; font-size: 17px; line-height: 2.1; }
+  .pics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pic { aspect-ratio: 4 / 3; border: 1.5px dashed var(--taupe); border-radius: var(--r); background: var(--card); cursor: pointer; display: grid; place-items: center; overflow: hidden; position: relative; }
+  .pic-in { display: grid; place-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+  .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pic .x { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--ink); color: var(--bg); font-size: 16px; cursor: pointer; z-index: 1; }
+  .linkback { background: none; border: 0; padding: 0; font: 600 14px Inter, sans-serif; color: var(--ink); text-decoration: underline; cursor: pointer; }
   .madlibs input { display: inline-block; width: 9.5em; min-height: 0; padding: 2px 6px; border: 0; border-bottom: 1.5px solid var(--ink); border-radius: 0; background: transparent; font: 600 16px Inter, sans-serif; }
   .madlibs input:focus { outline: none; border-bottom-color: var(--taupe); }
   .madlibs .small-note { font-size: 13px; color: var(--muted); line-height: 1.4; margin: 0; }
@@ -117,8 +124,24 @@
     <div class="tiles" id="types"></div>
   </section>
 
+  <section data-step="feel">
+    <h2><span class="n">3</span>The feel</h2>
+    <p class="hint">Fill in the blanks. Any words work.</p>
+    <div class="madlibs">
+      <p>When I imagine our time together, it feels <input id="ml-0" maxlength="24" placeholder="______" autocomplete="off">.</p>
+      <p>This group feels like <input id="ml-1" maxlength="24" placeholder="______" autocomplete="off">.</p>
+      <p>If our plans had a weather report, it would say <input id="ml-2" maxlength="24" placeholder="______" autocomplete="off">.</p>
+    </div>
+    <p class="sub">Inspiration (optional)</p>
+    <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood.</p>
+    <div class="pics" id="pics">
+      <label class="pic" data-i="0"><input type="file" accept="image/*" id="pic-0" hidden><span class="pic-in" id="pic-in-0"></span></label>
+      <label class="pic" data-i="1"><input type="file" accept="image/*" id="pic-1" hidden><span class="pic-in" id="pic-in-1"></span></label>
+    </div>
+  </section>
+
   <section data-step="trip">
-    <h2><span class="n">3</span>For trips</h2>
+    <h2><span class="n">4</span>For trips</h2>
     <p class="hint">What should a trip help with?</p>
     <div class="tiles" id="steps"></div>
     <p class="sub">Extras</p>
@@ -126,7 +149,7 @@
   </section>
 
   <section data-step="look">
-    <h2><span class="n">4</span>The look</h2>
+    <h2><span class="n">5</span>The look</h2>
     <div class="phone" aria-hidden="true"><div class="ph" id="ph">
       <span class="k" id="ph-k">Our planner</span><span class="h">Hi, Sam</span>
       <div class="c"><span class="ic" data-ico="rooms"></span><span><b>Pick a bed</b>Lake week</span></div>
@@ -144,10 +167,8 @@
         <label>Background<span class="pair"><input type="color" id="pick-bg" aria-label="Background color"><input class="hex" id="hex-bg" maxlength="7" aria-label="Background hex"></span></label>
       </div>
     </div>
-    <div class="dropbox madlibs" id="madlibs" hidden>
-      <p>Your last family get-together was loud, messy and totally <input id="ml-0" maxlength="20" placeholder="adjective" autocomplete="off">.</p>
-      <p>If your group were a sandwich, it would be a <input id="ml-1" maxlength="20" placeholder="adjective" autocomplete="off"> one.</p>
-      <p>Grandma's review of your group chat: "Too many emojis. Very <input id="ml-2" maxlength="20" placeholder="adjective" autocomplete="off">."</p>
+    <div class="dropbox" id="madlibs" hidden>
+      <p id="ml-words" style="margin:0 0 8px"></p>
       <p class="small-note">We'll turn your words into colors. The preview is our first guess; we fine-tune it when we build.</p>
     </div>
     <p class="sub">Light or dark</p>
@@ -160,7 +181,7 @@
   </section>
 
   <section data-step="web">
-    <h2><span class="n">5</span>Web address</h2>
+    <h2><span class="n">6</span>Web address</h2>
     <p class="hint">Both work the same.</p>
     <div class="tiles wide" id="domain" data-one></div>
     <label class="f cond" id="domain-want" hidden>Address you'd like<input id="domainName" maxlength="60" placeholder="riverafamily.com" autocapitalize="off"></label>
@@ -168,7 +189,7 @@
   </section>
 
   <section data-step="first">
-    <h2><span class="n">6</span>First plan</h2>
+    <h2><span class="n">7</span>First plan</h2>
     <p class="hint">We'll set it up so it's ready on day one. Skip anything you don't know.</p>
     <label class="f">What<input id="evTitle" maxlength="80" placeholder="Lake week 2027"></label>
     <div class="row"><label class="f">From<input id="evStart" type="date"></label><label class="f">To<input id="evEnd" type="date"></label></div>
@@ -176,7 +197,7 @@
   </section>
 
   <section data-step="you">
-    <h2><span class="n">7</span>You</h2>
+    <h2><span class="n">8</span>You</h2>
     <p class="hint">You'll be the organizer. Add anyone else who should be one too.</p>
     <label class="f">Your name<input id="you" maxlength="40" autocomplete="name"></label>
     <label class="f">Your email<input id="email" type="email" inputmode="email" autocomplete="email"></label>
@@ -200,8 +221,9 @@
 </main>
 
 <!-- Netlify Forms finds this static copy at deploy time; the page submits the same fields with fetch. -->
-<form name="planner-setup" data-netlify="true" netlify-honeypot="bot" hidden>
+<form name="planner-setup" data-netlify="true" netlify-honeypot="bot" enctype="multipart/form-data" hidden>
   <input name="group"><input name="email"><input name="summary"><textarea name="answers"></textarea><input name="bot">
+  <input type="file" name="inspiration1"><input type="file" name="inspiration2">
 </form>
 
 <nav class="nav"><div><button class="back" id="back" type="button" hidden>Back</button><button class="go" id="next" type="button">Next</button></div></nav>
