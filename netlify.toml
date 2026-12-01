@@ -12,8 +12,8 @@
 # The app is built for that folder (site.json basePath), so its pages, files and /api calls all stay under it.
 [[redirects]]
   from = "/makeplans-demo"
-  to = "/makeplans-demo/"
-  status = 301
+  to = "https://makeplans-demo.netlify.app/"
+  status = 200
   force = true
 
 [[redirects]]
