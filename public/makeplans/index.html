@@ -114,15 +114,50 @@
   .own .cond[hidden], #custom-colors[hidden] { display: none; }
   .tz { color: var(--muted); font-size: 14px; margin-top: -4px; }
   .cond[hidden] { display: none; }
+  /* Beta code, terms */
+  .note { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 4px 16px; margin: 14px 0; }
+  .note summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+  .note ul { padding-left: 20px; margin: 0 0 12px; } .note li { margin: 6px 0; } .note h3 { font-size: 15px; margin: 16px 0 4px; }
+  .agree { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; font-size: 15px; }
+  .agree input { width: 22px; min-height: 22px; height: 22px; margin-top: 1px; flex-shrink: 0; accent-color: var(--ink); }
+  .code-in { font: 600 22px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+  /* Drawings */
+  .vers { display: grid; gap: 14px; }
+  .ver { border: 1.5px solid var(--line); border-radius: calc(var(--r) + 4px); background: #fff; padding: 12px; display: grid; gap: 10px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .ver[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .ver .scene { width: 100%; aspect-ratio: 400 / 270; object-fit: contain; display: block; }
+  .ver .pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
+  .ver .pair2 img { width: 100%; max-height: 180px; object-fit: contain; }
+  .ver .meta { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+  .ver .meta b { color: var(--ink); font-weight: 600; }
+  .ver .pick { font: 600 12px/1 Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+  .ver.wait { cursor: default; min-height: 190px; place-items: center; text-align: center; color: var(--muted); }
+  .ver.wait .pencil { animation: wob 1.2s ease-in-out infinite; } @keyframes wob { 50% { transform: rotate(-14deg) translateX(6px); } }
+  .ver.bad { cursor: default; color: #B3412A; text-align: center; }
+  .again { width: 100%; margin-top: 14px; min-height: 52px; border-radius: var(--r); border: 1.5px dashed var(--taupe); background: none; font: 600 15px Inter, sans-serif; color: var(--ink); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .again:disabled { opacity: .45; cursor: default; }
+  .felt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .felt button { min-height: 52px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--card); font: 500 15px Inter, sans-serif; color: var(--ink); cursor: pointer; }
+  .felt button[aria-pressed="true"] { border-color: var(--ink); background: var(--go-soft); box-shadow: inset 0 0 0 1px var(--ink); }
+  .sum .thumbs { display: flex; gap: 8px; align-items: center; } .sum .thumbs img { height: 54px; }
 </style>
 </head>
 <body>
 <main id="m">
   <div class="bar" id="bar" aria-hidden="true"></div>
 
+  <section data-step="code">
+    <h1>Let's make plans</h1>
+    <p class="hint">Set up a private planning app for your group, drawn just for you. About 10 minutes.</p>
+    <label class="f">Beta code<input id="code" class="code-in" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC-123"></label>
+    <details class="note" open><summary>About the beta</summary><div id="beta-note"></div></details>
+    <details class="note"><summary>Terms</summary><div id="terms"></div></details>
+    <label class="agree"><input type="checkbox" id="agree"><span>I agree to the terms, and I have the right to use any pictures I upload.</span></label>
+  </section>
+
   <section data-step="who">
     <h2><span class="n">1</span>Your group</h2>
-    <p class="hint">Name it and pick its mark. The mark becomes your app's icon.</p>
+    <p class="hint">Name it and pick a mark. We'll draw your group its own emblem later on.</p>
     <label class="f">Group name<input id="name" maxlength="40" placeholder="The Rivera Family" autocomplete="off"></label>
     <div class="emojis" id="emojis" role="group" aria-label="Mark"></div>
     <p class="sub">How many people?</p>
@@ -144,7 +179,7 @@
       <label class="blank"><span>If our plans had a weather report, it would say…</span><textarea id="ml-2" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
     </div>
     <p class="sub">Inspiration (optional)</p>
-    <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood.</p>
+    <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood. Only use pictures you have the right to share.</p>
     <div class="pics" id="pics">
       <label class="pic" data-i="0"><input type="file" accept="image/*" id="pic-0" hidden><span class="pic-in" id="pic-in-0"></span></label>
       <label class="pic" data-i="1"><input type="file" accept="image/*" id="pic-1" hidden><span class="pic-in" id="pic-in-1"></span></label>
@@ -226,6 +261,14 @@
     <label class="f">Anything else? (optional)<textarea id="notes" maxlength="1500"></textarea></label>
   </section>
 
+  <section data-step="draw">
+    <h2><span class="n">9</span>Your drawings</h2>
+    <p class="hint">We draw your group a cover, an emblem (your app icon) and a sticker from your answers. Up to 3 versions; tap the one you like. You can switch later in the app.</p>
+    <div class="vers" id="vers"></div>
+    <button type="button" class="again" id="again"><span id="ico-again"></span><span id="again-t">Draw another</span></button>
+    <p class="err" id="draw-err" role="alert"></p>
+  </section>
+
   <section data-step="review">
     <h2>All set?</h2>
     <p class="hint">Here's what we'll build.</p>
@@ -233,18 +276,21 @@
     <p class="err" id="err" role="alert"></p>
   </section>
 
+  <section data-step="survey">
+    <h2>One last thing</h2>
+    <p class="hint">Sent! While we get it ready: how was this?</p>
+    <p class="sub">How long did it feel like it took?</p>
+    <div class="felt" id="felt"></div>
+    <label class="f" style="margin-top:22px">Anything confusing, missing or great? (optional)<textarea id="fb" maxlength="4000"></textarea></label>
+  </section>
+
   <section data-step="sent" class="done">
     <div class="big" id="ico-done"></div>
     <h1>Got it!</h1>
-    <p class="hint">We'll email you a link to your planner soon.</p>
+    <p class="hint">We'll email you a link to your planner soon. Thank you for testing it.</p>
   </section>
 </main>
 
-<!-- Netlify Forms finds this static copy at deploy time; the page submits the same fields with fetch. -->
-<form name="planner-setup" data-netlify="true" netlify-honeypot="bot" enctype="multipart/form-data" hidden>
-  <input name="group"><input name="email"><input name="summary"><textarea name="answers"></textarea><input name="bot">
-  <input type="file" name="inspiration1"><input type="file" name="inspiration2">
-</form>
 
 <nav class="nav"><div><button class="back" id="back" type="button" hidden>Back</button><button class="go" id="next" type="button">Next</button></div></nav>
 

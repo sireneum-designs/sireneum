@@ -1,8 +1,10 @@
-// Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
-// The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
+// Setup questionnaire: tap-through screens → one JSON answer set, sent to sireneum.com's makeplans API
+// (netlify/functions/makeplans.mts in the sireneum repo) with the chosen drawings. The answers JSON is exactly what
+// tools/configure.mjs reads. themes.js, shared.js, icons.js and terms.js are copied in from ../public at deploy.
 import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex, customPalette } from "./themes.js";
 import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
 import { icon, EMBLEMS, installSketchFilter } from "./icons.js";
+import { TERMS_HTML, BETA_NOTE_HTML } from "./terms.js";
 
 installSketchFilter();
 const ic = (k, size = 40) => icon(k, { size });
@@ -14,7 +16,7 @@ const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix"
 const A = {
   name: "", emblem: "leaf", size: "6-10",
   types: ["trip", "dinner", "holiday"],
-  tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
+  tripSteps: ["lodging", "rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
   theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
   feel: ["", "", ""], pictures: 0,
@@ -30,7 +32,8 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["who", "what", "feel", "trip", "look", "web", "first", "you", "review", "sent"];
+const STEPS = ["code", "who", "what", "feel", "trip", "look", "web", "first", "you", "draw", "review", "survey", "sent"];
+const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
 const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
@@ -226,8 +229,110 @@ bind("admins", (v) => { A.admins = v; });
 bind("notes", (v) => { A.notes = v; });
 $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 
+// ---------- beta run: code, timing, pictures, drawings ----------
+const store = {
+  get: () => { try { return JSON.parse(localStorage.getItem("mp_run") || "null"); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem("mp_run", JSON.stringify(v)); } catch { /* private mode */ } },
+  del: () => { try { localStorage.removeItem("mp_run"); } catch { /* */ } },
+};
+let RUN = store.get();
+if (RUN?.code) $("code").value = RUN.code;
+async function post(path, body) {
+  if (!RUN) throw new Error("Start with your beta code.");
+  const r = await fetch(`${API}/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: RUN.id, token: RUN.token, ...body }) }).catch(() => null);
+  const d = await r?.json().catch(() => ({}));
+  if (!r?.ok) throw new Error(d?.error || "Couldn't reach the server. Check your connection and try again.");
+  return d;
+}
+// Time on each screen (sent as you go, so we can see where people slow down or stop).
+const TIMES = {};
+let stepStart = Date.now(), stepKey = "code";
+function leave(next) {
+  const ms = Date.now() - stepStart;
+  TIMES[stepKey] = (TIMES[stepKey] || 0) + ms;
+  if (RUN && stepKey !== "sent") post("progress", { step: stepKey, ms, next, answers: { ...A, invitees: goodInvitees() } }).catch(() => {});
+}
+$("terms").innerHTML = TERMS_HTML;
+$("beta-note").innerHTML = BETA_NOTE_HTML;
+
+// Drawings: up to 3 kept versions; tap to choose. Failed tries don't count.
+const MAX_TRIES = 3;
+let VERS = [], CHOSEN = 0, polling = null, picSig = "";
+const chosenVersion = () => VERS.find((v) => v.n === CHOSEN && v.status === "done");
+const blobToB64 = (b) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+async function uploadPics() {
+  const sig = PICS.map((b) => (b ? b.size : 0)).join(",");
+  if (sig === picSig) return;
+  await post("pictures", { pictures: await Promise.all(PICS.filter(Boolean).map(blobToB64)) });
+  picSig = sig;
+}
+async function startVersion() {
+  $("draw-err").textContent = "";
+  try {
+    await uploadPics();
+    await post("draw", { answers: { ...A, invitees: goodInvitees() } });
+    await refresh();
+  } catch (e) { $("draw-err").textContent = e.message; }
+}
+async function refresh() {
+  if (!RUN) return;
+  const r = await fetch(`${API}/draw?id=${RUN.id}&t=${RUN.token}`).catch(() => null);
+  if (!r?.ok) return;
+  VERS = (await r.json()).versions;
+  if (!chosenVersion()) CHOSEN = VERS.filter((v) => v.status === "done").at(-1)?.n || 0;
+  drawVers();
+  const busy = VERS.some((v) => ["queued", "drawing", "checking"].includes(v.status));
+  if (busy && !polling) polling = setInterval(refresh, 4000);
+  if (!busy && polling) { clearInterval(polling); polling = null; }
+}
+const WAIT = { queued: "Sharpening pencils…", drawing: "Drawing…", checking: "Looking it over and fixing the details…" };
+function drawVers() {
+  const kept = VERS.filter((v) => v.status !== "failed");
+  $("vers").innerHTML = VERS.slice().reverse().map((v) => {
+    if (v.status === "done") return `<button type="button" class="ver" data-ver="${v.n}" aria-pressed="${v.n === CHOSEN}">
+      <img class="scene" src="${v.urls.scene}" alt="Cover drawing, version ${v.n}">
+      <span class="pair2"><img src="${v.urls.badge}" alt="Emblem"><img src="${v.urls.sticker}" alt="Sticker"></span>
+      <span class="meta"><span>Scale: <b>${esc(v.scale)}</b></span><span class="pick">${v.n === CHOSEN ? "✓ Chosen" : "Choose"}</span></span>
+      ${v.colors && A.theme.palette === "madlibs" ? `<span class="meta"><span>Colors from your words</span>${swatch(v.colors)}</span>` : ""}</button>`;
+    if (v.status === "failed") return `<div class="ver bad">That version didn't come out. It doesn't count toward your 3.</div>`;
+    return `<div class="ver wait"><span class="pencil">${ic("pencil", 44)}</span><span>${WAIT[v.status] || "Drawing…"}</span><small>Usually a minute or two. You can keep going and come back.</small></div>`;
+  }).join("") || `<div class="ver wait">Starting…</div>`;
+  const busy = VERS.some((v) => ["queued", "drawing", "checking"].includes(v.status));
+  $("again").disabled = busy || kept.length >= MAX_TRIES;
+  $("again-t").textContent = kept.length >= MAX_TRIES ? "That's all 3. Pick your favorite." : `Draw another (${kept.length} of ${MAX_TRIES})`;
+}
+async function enterDraw() {
+  if (!VERS.length) { drawVers(); await refresh(); if (!VERS.length) await startVersion(); }
+  else drawVers();
+}
+$("again").addEventListener("click", startVersion);
+$("vers").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ver]");
+  if (!b) return;
+  CHOSEN = Number(b.dataset.ver);
+  drawVers();
+});
+// End survey: how long it felt (we also measure the real time).
+const FELTS = [["under-5", "Under 5 min"], ["5-10", "5–10 min"], ["10-20", "10–20 min"], ["20+", "Over 20 min"]];
+let FELT = "";
+function drawFelt() { $("felt").innerHTML = FELTS.map(([k, l]) => `<button type="button" data-felt="${k}" aria-pressed="${FELT === k}">${l}</button>`).join(""); }
+$("felt").addEventListener("click", (e) => { const b = e.target.closest("[data-felt]"); if (b) { FELT = b.dataset.felt; drawFelt(); } });
+
 // ---------- moving between screens ----------
 const need = {
+  code: async () => {
+    if (!$("agree").checked) return "Please agree to the terms first.";
+    const code = $("code").value.trim().toUpperCase();
+    if (!code) return "Enter your beta code.";
+    if (RUN && RUN.code === code) return "";
+    const r = await fetch(`${API}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
+    if (!r?.ok) return d?.error || "Couldn't check the code. Check your connection.";
+    RUN = { id: d.id, token: d.token, code };
+    store.set(RUN);
+    return "";
+  },
+  draw: () => (VERS.some((v) => v.status === "done") || VERS.length >= MAX_TRIES || confirm("No drawing yet. Continue without one? We'll draw it before launch.") ? "" : "Wait for the drawing, or continue."),
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
   // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
@@ -241,12 +346,16 @@ const need = {
 function show() {
   const list = visible(), key = list[at];
   for (const s of document.querySelectorAll("section[data-step]")) s.classList.toggle("here", s.dataset.step === key);
-  $("bar").innerHTML = list.slice(0, -1).map((_, i) => `<i class="${i <= at ? "on" : ""}"></i>`).join("");
-  $("back").hidden = at === 0 || key === "sent";
+  $("bar").innerHTML = list.slice(1, -2).map((_, i) => `<i class="${i < at ? "on" : ""}"></i>`).join("");
+  $("bar").hidden = key === "code" || key === "sent";
+  $("back").hidden = at === 0 || ["survey", "sent", "who"].includes(key);
   $("next").hidden = key === "sent";
-  $("next").textContent = key === "review" ? "Send it" : "Next";
+  $("next").textContent = { code: "Start", review: "Send it", survey: "Done" }[key] || "Next";
   if (key === "look") draw();
+  if (key === "draw") enterDraw();
   if (key === "review") summary();
+  if (key === "survey") drawFelt();
+  stepStart = Date.now(); stepKey = key;
   scrollTo(0, 0);
 }
 function summary() {
@@ -261,38 +370,39 @@ function summary() {
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
     ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
+    ...(chosenVersion() ? [["palette", `<span class="thumbs"><img src="${chosenVersion().urls.badge}" alt=""><img src="${chosenVersion().urls.sticker}" alt=""> Version ${chosenVersion().n}</span>`]] : []),
   ];
   $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
 }
 async function send() {
   $("err").textContent = "";
   A.theme.words = [...A.madlibs];
-  A.invitees = goodInvitees();
-  const body = new FormData();
-  for (const [k, v] of Object.entries({ "form-name": "planner-setup", group: A.name, email: A.owner.email,
-    summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "" })) body.append(k, v);
-  PICS.forEach((b, i) => { if (b) body.append(`inspiration${i + 1}`, b, `inspiration-${i + 1}.jpg`); });
-  // Post to this page's own folder (a real static path, so Netlify Forms takes it before any site-wide rewrite).
-  const r = await fetch(new URL("./", document.baseURI), { method: "POST", body }).catch(() => null);
-  if (!r?.ok) throw new Error("Couldn't send. Check your connection and try again.");
+  const answers = { ...A, invitees: goodInvitees() };
+  await post("submit", { answers, chosen: CHOSEN, activeMs: Object.values(TIMES).reduce((x, y) => x + y, 0) + (Date.now() - stepStart) });
+  store.del();
 }
 $("next").addEventListener("click", async () => {
   const key = visible()[at];
-  const msg = need[key]?.();
-  if (msg) { alert(msg); return; }
-  if (key === "review") {
-    $("next").disabled = true;
-    try { await send(); } catch (e) { $("err").textContent = e.message; $("next").disabled = false; return; }
-  }
-  at = Math.min(at + 1, visible().length - 1);
-  show();
+  $("next").disabled = true;
+  try {
+    const msg = await need[key]?.();
+    if (msg) { alert(msg); return; }
+    if (key === "review") {
+      try { await send(); } catch (e) { $("err").textContent = e.message; return; }
+    }
+    if (key === "survey") await post("survey", { felt: FELT, text: $("fb").value.trim() }).catch(() => {});
+    leave(visible()[at + 1]);
+    at = Math.min(at + 1, visible().length - 1);
+    show();
+  } finally { $("next").disabled = false; }
 });
-$("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); });
+$("back").addEventListener("click", () => { leave(visible()[at - 1]); at = Math.max(0, at - 1); show(); });
 
 for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
 $("ico-shuffle").innerHTML = ic("shuffle", 20);
 $("ico-surprise").innerHTML = ic("shuffle", 20);
 $("ico-plus").innerHTML = ic("plus", 18);
 $("ico-done").innerHTML = ic("check", 72);
+$("ico-again").innerHTML = ic("shuffle", 20);
 draw();
 show();

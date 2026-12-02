@@ -1,0 +1,374 @@
+/* ── makeplans ───────────────────────────────────────────────
+   Beta back end for the group planner service (sireneum.com/makeplans):
+   the questionnaire (beta codes, pictures, drawings, submit, end survey), the approve → launch handoff,
+   and the inbox each beta app reports to (feedback, surveys, errors, daily usage counts).
+
+   Data lives in Netlify Blobs (store "makeplans"):
+     codes/<CODE>.json            beta code: label, maxUses, uses, expires
+     subs/<id>.json               one questionnaire run: answers, timings, versions, chosen, status, site
+     pics/<id>/<i>.jpg            their inspiration pictures
+     art/<id>/v<n>/<kind>.svg|png drawn versions (scene, badge, sticker)
+     sites/<site>.json            a launched app: which run it came from, its key (hashed)
+     inbox/<kind>/<site>/<t>.json reports from apps: feedback | survey | error | usage | event
+
+   Settings (Netlify env vars on this site):
+     MAKEPLANS_ADMIN_KEY   admin page + admin API (12+ characters)
+     ANTHROPIC_API_KEY     drawings (makeplans-draw-background); MAKEPLANS_MODEL to override the model
+     LAUNCH_SECRET         shared with the launcher (GitHub Action) to fetch a run and report back (16+ characters)
+     GITHUB_DISPATCH_TOKEN GitHub token allowed to start the launcher workflow; LAUNCH_REPO (default sireneum-designs/group-planner)
+     RESEND_API_KEY        emails; MAKEPLANS_FROM = the From header; MAKEPLANS_NOTIFY = where new runs and feedback go
+   ─────────────────────────────────────────────────────────── */
+import { getStore } from "@netlify/blobs"
+import type { Config } from "@netlify/functions"
+
+const store = () => getStore({ name: "makeplans", consistency: "strong" })
+const env = (k: string): string => (globalThis as any).Netlify?.env?.get(k) ?? process.env[k] ?? ""
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } })
+const err = (message: string, status: number) => json({ error: message }, status)
+const html = (body: string, status = 200) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sireneum · makeplans</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px;color:#1E2420;background:#F2EFE6}img{max-width:100%;border:1px solid #ccc;border-radius:10px;background:#fff}button{font:700 17px system-ui;padding:14px 22px;border-radius:12px;border:0;background:#1E2420;color:#fff;cursor:pointer}.muted{color:#666}</style>${body}`,
+  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })
+
+const ID = /^[a-z0-9]{10,40}$/
+const CODE = /^[A-Z0-9-]{3,40}$/
+const MAX_VERSIONS = 3
+const MAX_PIC = 3_500_000
+const KINDS3 = ["scene", "badge", "sticker"]
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
+const rand = (n = 20) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("")
+function safeEqual(a: string, b: string) {
+  if (!a || !b || a.length !== b.length) return false
+  let d = 0
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return d === 0
+}
+async function sha(text: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("")
+}
+const isAdmin = (req: Request) => { const k = env("MAKEPLANS_ADMIN_KEY"); return k.length >= 12 && safeEqual(req.headers.get("x-admin-key") || "", k) }
+const isLauncher = (req: Request) => { const k = env("LAUNCH_SECRET"); return k.length >= 16 && safeEqual(req.headers.get("x-launch-secret") || "", k) }
+
+export type Version = { n: number, status: string, job?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
+export type Sub = {
+  id: string, token: string, code: string, created: string, updated: string,
+  status: "draft" | "submitted" | "launching" | "live" | "failed",
+  answers: Record<string, any>, pictures: number,
+  steps: Record<string, number>, lastStep: string,
+  versions: Version[], chosen: number, survey?: { felt?: string, text?: string, at: string },
+  timing?: { startedAt?: string, submittedAt?: string, activeMs?: number },
+  approveToken?: string, site?: { url?: string, netlify?: string, betaSite?: string, error?: string }, log: string[],
+}
+const getSub = (id: string) => store().get(`subs/${id}.json`, { type: "json" }) as Promise<Sub | null>
+const putSub = (s: Sub) => { s.updated = new Date().toISOString(); return store().setJSON(`subs/${s.id}.json`, s) }
+async function runFor(id: unknown, token: unknown) {
+  if (typeof id !== "string" || !ID.test(id)) return null
+  const s = await getSub(id)
+  return s && typeof token === "string" && safeEqual(token, s.token) ? s : null
+}
+async function mail(to: string, subject: string, text: string) {
+  const key = env("RESEND_API_KEY"), from = env("MAKEPLANS_FROM")
+  if (!key || !from || !to) { console.log("mail skipped", subject); return false }
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from, to: to.split(",").map(s => s.trim()), subject, text }),
+  }).catch(() => null)
+  return Boolean(r?.ok)
+}
+const notify = (subject: string, text: string) => mail(env("MAKEPLANS_NOTIFY"), subject, text)
+const origin = (req: Request) => new URL(req.url).origin
+
+// ---------- questionnaire ----------
+async function start(body: any) {
+  const code = String(body.code || "").trim().toUpperCase()
+  if (!CODE.test(code)) return err("That code doesn't look right.", 400)
+  const c = await store().get(`codes/${code}.json`, { type: "json" }) as any
+  if (!c) return err("We don't know that code.", 404)
+  if (c.expires && Date.parse(c.expires) < Date.now()) return err("That code has expired.", 410)
+  if (c.maxUses && c.uses >= c.maxUses) return err("That code has been used up.", 410)
+  const now = new Date().toISOString()
+  const s: Sub = { id: rand(16), token: rand(32), code, created: now, updated: now, status: "draft", answers: {}, pictures: 0,
+    steps: {}, lastStep: "", versions: [], chosen: 0, timing: { startedAt: now }, log: [`started with ${code}`] }
+  await putSub(s)
+  return json({ id: s.id, token: s.token, label: c.label || "" })
+}
+async function progress(s: Sub, body: any) {
+  const step = String(body.step || "").slice(0, 30), ms = Number(body.ms)
+  if (step && Number.isFinite(ms) && ms > 0 && ms < 6 * 3600_000) s.steps[step] = (s.steps[step] || 0) + Math.round(ms)
+  if (body.next) s.lastStep = String(body.next).slice(0, 30)
+  if (body.answers && s.status === "draft") s.answers = body.answers
+  await putSub(s)
+  return json({ ok: true })
+}
+async function pictures(s: Sub, body: any) {
+  const list = Array.isArray(body.pictures) ? body.pictures.slice(0, 2) : []
+  let n = 0
+  for (const item of list) {
+    const b64 = typeof item === "string" ? item.replace(/^data:image\/jpeg;base64,/, "") : ""
+    if (!b64) continue
+    const bytes = Buffer.from(b64, "base64")
+    if (bytes.length > MAX_PIC || bytes[0] !== 0xff || bytes[1] !== 0xd8) return err("Pictures must be JPEGs under 3.5 MB.", 400)
+    await store().set(`pics/${s.id}/${n}.jpg`, new Uint8Array(bytes).buffer)
+    n++
+  }
+  for (let i = n; i < 2; i++) await store().delete(`pics/${s.id}/${i}.jpg`)
+  s.pictures = n
+  await putSub(s)
+  return json({ ok: true, pictures: n })
+}
+async function draw(req: Request, s: Sub, body: any) {
+  if (s.status !== "draft") return err("This setup was already sent.", 409)
+  // Failed tries don't count against the 3, but there's a hard cap so a broken drawing loop can't run up a bill.
+  if (s.versions.filter(v => v.status !== "failed").length >= MAX_VERSIONS || s.versions.length >= MAX_VERSIONS + 2) return err(`${MAX_VERSIONS} versions is the limit.`, 400)
+  if (s.versions.some(v => ["queued", "drawing", "checking"].includes(v.status))) return err("Still drawing the last one.", 409)
+  if (body.answers) s.answers = body.answers
+  const v: Version = { n: s.versions.length + 1, status: "queued", job: rand(24), startedAt: new Date().toISOString() }
+  s.versions.push(v)
+  await putSub(s)
+  const r = await fetch(`${origin(req)}/.netlify/functions/makeplans-draw-background`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, n: v.n, job: v.job }),
+  }).catch(e => { console.error(e); return null })
+  if (!r || r.status >= 400) {
+    v.status = "failed"; v.error = "couldn't start"; await putSub(s)
+    return err("Couldn't start drawing. Try again.", 502)
+  }
+  return json({ n: v.n })
+}
+const publicVersions = (s: Sub) => s.versions.map(v => ({
+  n: v.n, status: v.status, concept: v.concept, scale: v.scale, colors: v.colors,
+  error: v.error ? "Something went wrong drawing this one." : undefined,
+  urls: v.status === "done" ? Object.fromEntries(KINDS3.map(k => [k, `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${v.n}&k=${k}`])) : undefined,
+}))
+async function art(url: URL, admin: boolean) {
+  const id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n")), k = url.searchParams.get("k") || ""
+  const s = admin ? (ID.test(id) ? await getSub(id) : null) : await runFor(id, url.searchParams.get("t"))
+  if (!s || !KINDS3.includes(k) || !(n >= 1 && n <= MAX_VERSIONS + 2)) return err("Not found", 404)
+  const ext = url.searchParams.get("f") === "svg" ? "svg" : "png"
+  const data = await store().get(`art/${s.id}/v${n}/${k}.${ext}`, { type: "arrayBuffer" })
+  if (!data) return err("Not found", 404)
+  return new Response(data, { headers: { "content-type": ext === "svg" ? "image/svg+xml" : "image/png", "cache-control": "private, max-age=3600" } })
+}
+async function submit(req: Request, s: Sub, body: any) {
+  if (s.status !== "draft") return json({ ok: true, already: true })
+  if (body.answers) s.answers = body.answers
+  const done = s.versions.filter(v => v.status === "done").map(v => v.n)
+  s.chosen = done.includes(Number(body.chosen)) ? Number(body.chosen) : (done[0] || 0)
+  s.status = "submitted"
+  s.timing = { ...s.timing, submittedAt: new Date().toISOString(), activeMs: Number(body.activeMs) || undefined }
+  s.approveToken = rand(32)
+  s.log.push(`submitted, version ${s.chosen || "none"}`)
+  await putSub(s)
+  const c = await store().get(`codes/${s.code}.json`, { type: "json" }) as any
+  if (c) { c.uses = (c.uses || 0) + 1; await store().setJSON(`codes/${s.code}.json`, c) }
+  const a = s.answers
+  await notify(`New planner: ${a.name || "(unnamed)"} (${s.code})`, [
+    `${a.owner?.name || "?"} <${a.owner?.email || "?"}> finished the questionnaire with code ${s.code}.`,
+    `Group: ${a.name} · ${a.size} people · ${(a.types || []).join(", ")}`,
+    `Drawings: ${done.length} version(s), chose ${s.chosen || "none"}.`,
+    ``, `Look it over and launch: ${origin(req)}/api/makeplans/approve?id=${s.id}&t=${s.approveToken}`,
+    `Admin: ${origin(req)}/makeplans/admin/`,
+  ].join("\n"))
+  return json({ ok: true })
+}
+async function survey(s: Sub, body: any) {
+  s.survey = { felt: String(body.felt || "").slice(0, 30), text: String(body.text || "").slice(0, 4000), at: new Date().toISOString() }
+  await putSub(s)
+  return json({ ok: true })
+}
+
+// ---------- approve → launch ----------
+async function approvePage(url: URL) {
+  const id = url.searchParams.get("id") || ""
+  const s = ID.test(id) ? await getSub(id) : null
+  if (!s || !s.approveToken || !safeEqual(url.searchParams.get("t") || "", s.approveToken)) return html("<p>That link doesn't work.</p>", 404)
+  const a = s.answers, v = s.chosen
+  if (s.status !== "submitted" && s.status !== "failed") return html(`<h1>${esc(a.name)}</h1><p>Status: <b>${esc(s.status)}</b>${s.site?.url ? ` · <a href="${esc(s.site.url)}">${esc(s.site.url)}</a>` : ""}</p>`)
+  const img = (k: string, style = "") => v ? `<img style="${style}" src="/api/makeplans/art?id=${s.id}&t=${s.token}&n=${v}&k=${k}" alt="${k}">` : ""
+  const ver = s.versions.find(x => x.n === v)
+  return html(`<h1>Launch ${esc(a.name)}?</h1>
+    <p>${esc(a.owner?.name)} · ${esc(a.owner?.email)} · ${esc(a.size)} people · ${esc((a.types || []).join(", "))}</p>
+    <p class="muted">Code ${esc(s.code)} · version ${v || "none"}${ver?.scale ? ` · Scale: ${esc(ver.scale)}` : ""}${s.status === "failed" ? ` · last launch failed: ${esc(s.site?.error)}` : ""}</p>
+    ${img("scene")}<p>${img("badge", "width:45%")} ${img("sticker", "width:45%")}</p>
+    <form method="post" action="/api/makeplans/approve"><input type="hidden" name="id" value="${s.id}"><input type="hidden" name="t" value="${esc(s.approveToken)}">
+    <button>Approve &amp; launch</button></form>
+    <p class="muted">Launching creates their Netlify site, sets it up and emails the owner the link. Takes a few minutes.</p>`)
+}
+async function dispatch(id: string): Promise<{ ok: boolean, error?: string }> {
+  const token = env("GITHUB_DISPATCH_TOKEN"), repo = env("LAUNCH_REPO") || "sireneum-designs/group-planner"
+  if (!token) return { ok: false, error: "GITHUB_DISPATCH_TOKEN isn't set" }
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "sireneum-makeplans" },
+      body: JSON.stringify({ event_type: "launch", client_payload: { id } }),
+    })
+    return r.ok ? { ok: true } : { ok: false, error: `GitHub ${r.status}: ${(await r.text()).slice(0, 200)}` }
+  } catch (e) {
+    return { ok: false, error: String(e) }
+  }
+}
+async function approve(req: Request) {
+  const f = await req.formData()
+  const id = String(f.get("id") || "")
+  const s = ID.test(id) ? await getSub(id) : null
+  if (!s || !s.approveToken || !safeEqual(String(f.get("t") || ""), s.approveToken)) return html("<p>That link doesn't work.</p>", 404)
+  if (s.status !== "submitted" && s.status !== "failed") return html(`<p>Already ${esc(s.status)}.</p>`)
+  const r = await dispatch(s.id)
+  if (!r.ok) return html(`<p>Couldn't start the launcher: ${esc(r.error)}</p><p class="muted">Check GITHUB_DISPATCH_TOKEN and LAUNCH_REPO.</p>`, 502)
+  s.status = "launching"; s.log.push("approved, launching"); await putSub(s)
+  return html(`<h1>Launching ${esc(s.answers.name)}</h1><p>The launcher is building their site. You'll get an email when it's live (usually 3–6 minutes).</p>`)
+}
+const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "group"
+async function launchData(req: Request, id: string) {
+  const s = await getSub(id)
+  if (!s) return err("Not found", 404)
+  const b64 = async (key: string) => { const d = await store().get(key, { type: "arrayBuffer" }); return d ? Buffer.from(d).toString("base64") : null }
+  const versions = []
+  for (const v of s.versions.filter(x => x.status === "done")) {
+    const files: Record<string, string | null> = {}
+    for (const k of KINDS3) { files[`${k}.svg`] = await b64(`art/${s.id}/v${v.n}/${k}.svg`); files[`${k}.png`] = await b64(`art/${s.id}/v${v.n}/${k}.png`) }
+    versions.push({ n: v.n, scale: v.scale, colors: v.colors, files })
+  }
+  const pics = []
+  for (let i = 0; i < s.pictures; i++) pics.push(await b64(`pics/${s.id}/${i}.jpg`))
+  // The app's beta identity: one per run. A fresh key is issued on every launch and only returned here.
+  const site = s.site?.betaSite || `${slugify(s.answers.name || "group")}-${s.id.slice(0, 6)}`
+  const key = rand(40)
+  const rec = await store().get(`sites/${site}.json`, { type: "json" }) as any
+  await store().setJSON(`sites/${site}.json`, { ...(rec || { created: new Date().toISOString() }), site, subId: s.id, name: s.answers.name, keyHash: await sha(key) })
+  if (!s.site?.betaSite) { s.site = { ...s.site, betaSite: site }; await putSub(s) }
+  return json({ id: s.id, answers: s.answers, chosen: s.chosen, versions, pictures: pics,
+    beta: { collector: `${origin(req)}/api/makeplans/beta`, site, key } })
+}
+async function launched(req: Request, id: string, body: any) {
+  const s = await getSub(id)
+  if (!s) return err("Not found", 404)
+  if (body.ok) {
+    s.status = "live"; s.site = { ...s.site, url: String(body.url || ""), netlify: String(body.netlify || "") }
+    s.log.push(`live at ${s.site.url}`)
+    await putSub(s)
+    const a = s.answers
+    await mail(a.owner?.email || "", `${a.name} is ready`, [
+      `Hi ${String(a.owner?.name || "").split(" ")[0] || "there"},`, ``,
+      `Your group's planner is ready: ${s.site.url}`, ``,
+      `Open it on your phone and sign in with this email address. You'll get a 6-digit code, no password. Then use "Add to Home Screen" so it opens like an app.`,
+      `Invite people from the People tab, or share the link: anyone who asks to join waits for you to let them in.`, ``,
+      `It's a free beta. Tap "Send feedback" in the app anytime, good or bad.`, ``,
+      `Sireneum`,
+    ].join("\n"))
+    await notify(`${a.name} is live`, `${s.site.url}\nOwner: ${a.owner?.email}`)
+  } else {
+    s.status = "failed"; s.site = { ...s.site, error: String(body.error || "unknown").slice(0, 500) }
+    s.log.push(`launch failed: ${s.site.error}`); await putSub(s)
+    await notify(`Launch failed: ${s.answers.name}`, `${s.site.error}\nRetry from ${origin(req)}/makeplans/admin/`)
+  }
+  return json({ ok: true })
+}
+
+// ---------- reports from beta apps ----------
+const KINDS = new Set(["feedback", "survey", "error", "usage", "event"])
+async function report(req: Request, kind: string) {
+  if (!KINDS.has(kind)) return err("Not found", 404)
+  const site = req.headers.get("x-beta-site") || "", key = req.headers.get("x-beta-key") || ""
+  if (!/^[a-z0-9-]{3,60}$/.test(site)) return err("unknown app", 401)
+  const rec = await store().get(`sites/${site}.json`, { type: "json" }) as any
+  if (!rec || !safeEqual(await sha(key), rec.keyHash)) return err("unknown app", 401)
+  const text = await req.text()
+  if (text.length > 20_000) return err("too big", 413)
+  let data: any
+  try { data = JSON.parse(text) } catch { return err("bad json", 400) }
+  const at = new Date().toISOString()
+  const name = kind === "usage" ? `inbox/usage/${site}/${String(data.day || at).slice(0, 10)}.json` : `inbox/${kind}/${site}/${at}-${rand(4)}.json`
+  await store().setJSON(name, { site, app: rec.name, at, ...data })
+  if (kind === "feedback") await notify(`Feedback from ${rec.name}`, `${data.text}\n\n(${data.role || "member"} · page ${data.page || "?"})`)
+  if (kind === "survey") await notify(`After-event survey: ${rec.name}`, `Helped: ${data.helped}\nMissing: ${data.missing}\nWould pay $99: ${data.pay}`)
+  return json({ ok: true })
+}
+
+// ---------- admin ----------
+async function listJSON(prefix: string, limit = 200) {
+  const { blobs } = await store().list({ prefix })
+  const keys = blobs.map(b => b.key).sort().reverse().slice(0, limit)
+  return Promise.all(keys.map(async k => ({ key: k, ...(await store().get(k, { type: "json" }) as any) })))
+}
+async function overview() {
+  const codes = await listJSON("codes/")
+  const subs = (await listJSON("subs/", 500)).map((s: any) => ({
+    id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
+    lastStep: s.lastStep, steps: s.steps, pictures: s.pictures, versions: s.versions?.map((v: any) => ({ n: v.n, status: v.status, concept: v.concept, scale: v.scale, error: v.error })),
+    chosen: s.chosen, survey: s.survey, timing: s.timing, site: s.site, log: s.log,
+    approve: ["submitted", "failed"].includes(s.status) ? `/api/makeplans/approve?id=${s.id}&t=${s.approveToken}` : null,
+  }))
+  const inbox: Record<string, unknown[]> = {}
+  for (const k of ["feedback", "survey", "error", "event"]) inbox[k] = await listJSON(`inbox/${k}/`, 100)
+  const usage = await listJSON("inbox/usage/", 300)
+  return json({ codes, subs, inbox, usage })
+}
+async function saveCode(body: any) {
+  const code = String(body.code || "").trim().toUpperCase()
+  if (!CODE.test(code)) return err("Codes: 3–40 letters, numbers or dashes.", 400)
+  const prev = await store().get(`codes/${code}.json`, { type: "json" }) as any
+  const days = Number(body.expiresDays)
+  await store().setJSON(`codes/${code}.json`, {
+    code, label: String(body.label || "").slice(0, 80), maxUses: Math.max(0, Number(body.maxUses) || 0), uses: prev?.uses || 0,
+    expires: days > 0 ? new Date(Date.now() + days * 864e5).toISOString() : null, created: prev?.created || new Date().toISOString(),
+  })
+  return json({ ok: true })
+}
+
+export default async (req: Request) => {
+  const url = new URL(req.url)
+  const route = url.pathname.replace(/^\/api\/makeplans\/?/, "")
+  const m = req.method
+  try {
+    if (m === "POST" && route === "start") return await start(await req.json())
+    if (m === "GET" && route === "art") return await art(url, isAdmin(req))
+    if (m === "GET" && route === "draw") {
+      const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t"))
+      return s ? json({ versions: publicVersions(s), max: MAX_VERSIONS }) : err("Not found", 404)
+    }
+    if (m === "POST" && ["progress", "pictures", "draw", "submit", "survey"].includes(route)) {
+      const body = await req.json()
+      const s = await runFor(body.id, body.token)
+      if (!s) return err("This setup has expired. Start again with your code.", 404)
+      if (route === "progress") return await progress(s, body)
+      if (route === "pictures") return await pictures(s, body)
+      if (route === "draw") return await draw(req, s, body)
+      if (route === "submit") return await submit(req, s, body)
+      return await survey(s, body)
+    }
+    if (m === "GET" && route === "approve") return await approvePage(url)
+    if (m === "POST" && route === "approve") return await approve(req)
+    const launch = route.match(/^(launch|launched)\/([a-z0-9]+)$/)
+    if (launch) {
+      if (!isLauncher(req)) return err("Not found", 404)
+      if (m === "GET" && launch[1] === "launch") return await launchData(req, launch[2])
+      if (m === "POST" && launch[1] === "launched") return await launched(req, launch[2], await req.json())
+    }
+    const rep = route.match(/^beta\/(\w+)$/)
+    if (rep && m === "POST") return await report(req, rep[1])
+    if (route.startsWith("admin/")) {
+      if (!isAdmin(req)) return err("Wrong admin key.", 401)
+      if (m === "GET" && route === "admin/overview") return await overview()
+      if (m === "POST" && route === "admin/codes") return await saveCode(await req.json())
+      const del = route.match(/^admin\/codes\/([A-Z0-9-]+)$/)
+      if (m === "DELETE" && del) { await store().delete(`codes/${del[1]}.json`); return json({ ok: true }) }
+      const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
+      if (m === "POST" && re) {
+        const s = await getSub(re[1]); if (!s) return err("Not found", 404)
+        const r = await dispatch(s.id); if (!r.ok) return err(r.error || "failed", 502)
+        s.status = "launching"; s.log.push("relaunched"); await putSub(s); return json({ ok: true })
+      }
+    }
+    return err("Not found", 404)
+  } catch (e) {
+    console.error(e)
+    return err("Something went wrong on the server.", 500)
+  }
+}
+
+export const config: Config = {
+  path: "/api/makeplans/*",
+  rateLimit: { windowLimit: 300, windowSize: 60, aggregateBy: ["ip", "domain"] },
+}

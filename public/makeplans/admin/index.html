@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>makeplans · beta admin</title>
+<style>
+  :root { --bg: #F2EFE6; --ink: #1E2420; --muted: #6B675D; --line: #D8D3C6; --card: #FFFDF8; --go: #1F5E3A; --bad: #B3412A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Inter, system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 30px 0 10px; letter-spacing: .02em; }
+  .muted { color: var(--muted); } .bad { color: var(--bad); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+  th { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); background: #F7F4EC; }
+  input, button { font: inherit; } input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  button, .btn { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.quiet { background: none; color: var(--ink); border: 1px solid var(--line); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #E8E4D8; }
+  .pill.live { background: #D6EADB; } .pill.failed { background: #F4D9D2; } .pill.submitted { background: #F6E7C5; } .pill.launching { background: #DCE6F2; }
+  .quote { white-space: pre-wrap; } .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>makeplans beta</h1>
+  <p class="muted">Beta codes, setup runs, launches, and what the test apps report back.</p>
+  <form id="keyform" class="row card" hidden>
+    <input id="key" type="password" placeholder="Admin key (MAKEPLANS_ADMIN_KEY)" style="flex:1;min-width:240px" autocomplete="current-password">
+    <button>Open</button>
+  </form>
+  <div id="out"></div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const KEY = () => sessionStorage.getItem("mp_admin") || "";
+const api = async (path, opts = {}) => {
+  const r = await fetch(`/api/makeplans/${path}`, { ...opts, headers: { "content-type": "application/json", "x-admin-key": KEY(), ...(opts.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || r.status), { status: r.status });
+  return d;
+};
+const mins = (ms) => (ms ? `${Math.round(ms / 60000)} min` : "–");
+const when = (t) => (t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
+
+async function load() {
+  let d;
+  try { d = await api("admin/overview"); } catch (e) {
+    $("keyform").hidden = false; $("out").innerHTML = e.status === 401 && KEY() ? `<p class="bad">Wrong key.</p>` : ""; return;
+  }
+  $("keyform").hidden = true;
+  const latestUsage = {};
+  for (const u of d.usage) if (!latestUsage[u.site] || u.day > latestUsage[u.site].day) latestUsage[u.site] = u;
+  $("out").innerHTML = `
+  <h2>Beta codes</h2>
+  <form id="codeform" class="row card">
+    <input name="code" placeholder="CODE" required style="text-transform:uppercase;width:150px">
+    <input name="label" placeholder="Who it's for" style="flex:1;min-width:160px">
+    <input name="maxUses" type="number" min="0" placeholder="Max uses (0 = any)" style="width:170px">
+    <input name="expiresDays" type="number" min="0" placeholder="Expires in days" style="width:150px">
+    <button>Save code</button>
+  </form>
+  <table style="margin-top:10px"><tr><th>Code</th><th>For</th><th>Used</th><th>Expires</th><th></th></tr>
+  ${d.codes.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.label)}</td><td>${c.uses || 0}${c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>${c.expires ? when(c.expires) : "never"}</td>
+    <td><button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No codes yet.</td></tr>`}</table>
+
+  <h2>Setup runs</h2>
+  <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Their take</th><th></th></tr>
+  ${d.subs.map((s) => {
+    const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
+    const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} ${mins(v)}`).join(", ");
+    const art = (n, k) => `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}`;
+    return `<tr>
+      <td><b>${esc(s.name || "(no name yet)")}</b><br><span class="muted">${esc(s.owner || "")}<br>code ${esc(s.code)} · ${when(s.created)}</span></td>
+      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.status === "draft" ? `<br><span class="muted">at: ${esc(s.lastStep || "start")}</span>` : ""}
+        ${s.site?.url ? `<br><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a>` : ""}${s.site?.error ? `<br><span class="bad">${esc(s.site.error)}</span>` : ""}</td>
+      <td>${mins(total)} active<br><span class="muted">slowest: ${esc(slow || "–")}</span></td>
+      <td class="thumbs">${(s.versions || []).map((v) => v.status === "done" ? `<a href="${art(v.n, "scene")}" target="_blank" title="${esc(v.concept)}"><img src="${art(v.n, "badge")}" alt="v${v.n}" style="${v.n === s.chosen ? "outline:2px solid #1F5E3A" : ""}"></a>` : `<span class="pill ${v.status === "failed" ? "failed" : ""}" title="${esc(v.error || "")}">v${v.n} ${esc(v.status)}</span>`).join(" ") || "–"}</td>
+      <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
+      <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
+        <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="muted">No runs yet.</td></tr>`}</table>
+
+  <h2>Live apps: latest daily counts</h2>
+  <div class="grid">${Object.values(latestUsage).map((u) => `<div class="card"><b>${esc(u.app)}</b> <span class="muted">${esc(u.day)}</span>
+    <p class="muted" style="margin:6px 0 0">Members: ${esc(JSON.stringify(u.members))}<br>Signed in ever: ${u.signedInEver} · active last 7 days: ${u.activeLast7}<br>
+    Plans: ${esc(JSON.stringify(u.events))}<br>RSVPs ${u.rsvps} · votes ${u.votes} · messages ${u.comments} (${u.commentsLast7} this week)<br>
+    Lists: ${esc(JSON.stringify(u.items))} · bed claims ${u.bedClaims}<br>Announcements ${u.announcements} · phones with notifications ${u.pushDevices} · surveys ${u.surveys}</p></div>`).join("") || `<p class="muted">No reports yet.</p>`}</div>
+
+  <h2>Feedback</h2>
+  <div class="grid">${d.inbox.feedback.map((f) => `<div class="card"><b>${esc(f.app)}</b> <span class="muted">${when(f.at)} · ${esc(f.role)} · ${esc(f.page)}</span><p class="quote">${esc(f.text)}</p></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <h2>After-event surveys</h2>
+  <div class="grid">${d.inbox.survey.map((f) => `<div class="card"><b>${esc(f.app)}</b> <span class="muted">${when(f.at)} · ${esc(f.eventType)} · ${f.days ?? "?"} days after</span>
+    <p>Would pay $99: <b>${esc(f.pay || "–")}</b></p><p class="quote"><span class="muted">Helped:</span> ${esc(f.helped)}\n<span class="muted">Missing:</span> ${esc(f.missing)}</p></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <h2>Errors</h2>
+  <table><tr><th>When</th><th>App</th><th>Error</th><th>Where</th></tr>
+  ${d.inbox.error.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.app)}</td><td>${esc(e.message)}</td><td class="muted">${esc(e.page)} ${esc(e.where)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">None.</td></tr>`}</table>`;
+}
+$("keyform").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("mp_admin", $("key").value.trim()); load(); });
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "codeform") return;
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try { await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); load(); } catch (err) { alert(err.message); }
+});
+document.addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+});
+load();
+</script>
+</body>
+</html>

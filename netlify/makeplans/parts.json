@@ -1,0 +1,16 @@
+{
+  "_about": "Parts kit: drafted line pieces in the Sireneum style. The drawing model may copy them into a scene (inside <g transform='translate(x y) scale(s)'>) and adapt them, or draw its own. Each part sits on a ground line at y=0 and grows upward (negative y), centered on x=0 unless noted. Stroke color and width come from the surrounding <g>.",
+  "pine": { "size": "40 wide × 96 tall", "svg": "<path d='M0 0V-24M-20 -19L0 -43L20 -19M-15 -48L0 -72L15 -48M-10 -72L0 -96L10 -72'/>" },
+  "roundTree": { "size": "60 × 80", "svg": "<path d='M0 0V-34M0 -18L-10 -28M0 -24L9 -33'/><path d='M-28 -46C-32 -64 -14 -80 2 -78C20 -80 34 -64 28 -48C26 -36 12 -32 0 -34C-12 -32 -26 -36 -28 -46Z'/>" },
+  "cabin": { "size": "90 × 70", "svg": "<path d='M-40 0V-38H40V0M-48 -34L0 -68L48 -34M24 -52V-64H32V-46'/><path d='M-10 0V-24H10V0M-30 -26H-18V-14H-30ZM18 -26H30V-14H18Z'/>" },
+  "hillDoor": { "size": "230 × 85, a house dug into a hill with a round door", "svg": "<path d='M-115 0C-75 -84 75 -88 115 0'/><path d='M-19 0V-22A19 19 0 0 1 19 -22V0M0 0V-41'/><circle cx='11' cy='-16' r='1.8'/><circle cx='52' cy='-30' r='9'/><path d='M43 -30H61M52 -39V-21'/>" },
+  "tent": { "size": "80 × 50", "svg": "<path d='M-40 0L0 -50L40 0M0 -50V0M-8 0L0 -22L8 0M-46 0H46'/>" },
+  "table": { "size": "120 × 40, a long table with a cloth", "svg": "<path d='M-60 -30H60M-56 -30V0M56 -30V0M-60 -30L-64 -18M60 -30L64 -18'/><path d='M-40 -30C-38 -36 -30 -38 -26 -30M20 -30C22 -38 32 -38 34 -30M-6 -30V-40H4V-30'/>" },
+  "car": { "size": "100 × 40, a station wagon", "svg": "<path d='M-48 -10V-24L-36 -24L-24 -38H30L44 -24H50V-10Z'/><circle cx='-26' cy='-8' r='8'/><circle cx='30' cy='-8' r='8'/><path d='M-18 -36V-24M8 -38V-24M-34 -44H34V-38'/>" },
+  "mountains": { "size": "400 × 90, a far range: draw thinner and lighter", "svg": "<path d='M-200 0L-140 -58L-96 -22L-50 -80L10 -14L62 -52L130 0L200 -38'/><path d='M-50 -80L-30 -30M62 -52L50 -10' stroke-dasharray='3 4'/>" },
+  "cloud": { "size": "56 × 28", "svg": "<path d='M-26 0A10 10 0 0 1 -24 -18A12 12 0 0 1 -2 -24A14 14 0 0 1 24 -20A10 10 0 0 1 26 0Z'/>" },
+  "footprint": { "size": "18 × 36, one big bare footprint seen from above (use a few, rotated, as a trail)", "svg": "<path d='M-6 10C-9 0-8-12 0-14C8-12 9 0 6 10C4 16-4 16-6 10Z'/><circle cx='-6' cy='-19' r='2.4'/><circle cx='-1.5' cy='-21' r='2.2'/><circle cx='2.8' cy='-20' r='2'/><circle cx='6.3' cy='-17.5' r='1.7'/><circle cx='8.6' cy='-14' r='1.4'/>" },
+  "water": { "size": "200 × 16, waves for a lake or sea surface", "svg": "<path d='M-100 0q10 -6 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0M-80 10q10 -5 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0'/>" },
+  "campfire": { "size": "40 × 44", "svg": "<path d='M-16 0L16 -8M-16 -8L16 0'/><path d='M0 -10C-10 -18 -4 -30 0 -40C4 -30 12 -22 0 -10Z'/>" },
+  "groundLine": { "size": "full width", "svg": "<path d='M-6 0H406'/><path d='M14 4l-8 10M28 4l-8 10M42 4l-8 10' opacity='.5'/>" }
+}

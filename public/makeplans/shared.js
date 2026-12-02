@@ -18,6 +18,7 @@ export const EVENT_TYPES = {
 // Every trip step the template knows. site.json "tripSteps" picks which ones a group uses, in order. "who" always comes first.
 export const TRIP_STEPS = {
   who:        { label: "Who's in",   blurb: "Are you coming?" },
+  lodging:    { label: "Lodging",    blurb: "Where we're staying." },
   rooms:      { label: "Beds",       blurb: "Pick where you'll sleep." },
   rides:      { label: "Rides",      blurb: "Who's driving, who's riding." },
   meals:      { label: "Meals",      blurb: "What we're eating and who's on it." },
@@ -28,8 +29,24 @@ export const TRIP_STEPS = {
   photos:     { label: "Photos",     blurb: "One shared album." },
 };
 
+// Each trip's group chatter has its own page, reached from the chat button and the ☰ menu (not a step to finish).
+export const CHAT_PAGE = { key: "chat", label: "Group chatter", blurb: "Questions, ideas, anything goes." };
+
 export const typesFor = (site) => (site?.eventTypes?.length ? site.eventTypes : Object.keys(EVENT_TYPES)).filter((k) => EVENT_TYPES[k]);
 export const stepsFor = (site) => ["who", ...(site?.tripSteps || Object.keys(TRIP_STEPS)).filter((k) => k !== "who" && TRIP_STEPS[k])];
+
+// Meal slots for a trip: dinner the first night, three meals each full day, breakfast the last morning (lunch for a one-day trip).
+export function mealSlots(start, end) {
+  const out = [];
+  const t0 = Date.parse(`${start}T12:00:00Z`), t1 = Date.parse(`${end}T12:00:00Z`);
+  const FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const dayName = (t) => FULL[(new Date(t).getUTCDay() + 6) % 7];
+  for (let t = t0; t <= t1; t += 864e5) {
+    const meals = t === t0 && t === t1 ? ["lunch"] : t === t0 ? ["dinner"] : t === t1 ? ["breakfast"] : ["breakfast", "lunch", "dinner"];
+    for (const m of meals) out.push(`${dayName(t)} ${m}`);
+  }
+  return out.slice(0, 30);
+}
 
 // ---------- time zones: everything is shown and decided in the group's zone (site.json "timezone") ----------
 // Minutes to add to UTC to get local time in tz at that moment (handles daylight saving).
