@@ -194,6 +194,16 @@ bind("evTitle", (v) => { A.firstEvent.title = v; });
 bind("evStart", (v) => { A.firstEvent.start = v; if (!A.firstEvent.end || A.firstEvent.end < v) { A.firstEvent.end = v; $("evEnd").value = v; } });
 bind("evEnd", (v) => { A.firstEvent.end = v; });
 bind("evWhere", (v) => { A.firstEvent.where = v; });
+// "TBD" ticks: clear and lock the fields, so it's clear they're left for later (the app asks again then).
+function tbd(box, ids, flag) {
+  $(box).addEventListener("change", () => {
+    const on = $(box).checked;
+    A.firstEvent[flag] = on;
+    for (const id of ids) { $(id).disabled = on; if (on) { $(id).value = ""; $(id).dispatchEvent(new Event("input")); } }
+  });
+}
+tbd("datesTbd", ["evStart", "evEnd"], "datesTbd");
+tbd("whereTbd", ["evWhere"], "whereTbd");
 // Invitees: name + email rows. Only complete rows with a valid email are sent.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function drawPeople() {
@@ -367,7 +377,7 @@ function summary() {
     ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
     ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
-    ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
+    ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
     ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
     ...(chosenVersion() ? [["palette", `<span class="thumbs"><img src="${chosenVersion().urls.badge}" alt=""><img src="${chosenVersion().urls.sticker}" alt=""> Version ${chosenVersion().n}</span>`]] : []),

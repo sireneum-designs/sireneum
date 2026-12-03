@@ -114,6 +114,10 @@
   .own .cond[hidden], #custom-colors[hidden] { display: none; }
   .tz { color: var(--muted); font-size: 14px; margin-top: -4px; }
   .cond[hidden] { display: none; }
+  /* "TBD" ticks under the first plan's dates and place */
+  .tbd { display: inline-flex; align-items: center; gap: 8px; margin: -6px 0 14px; font-size: 15px; color: var(--muted); cursor: pointer; }
+  .tbd input { width: 20px; height: 20px; min-height: 20px; margin: 0; accent-color: var(--ink); }
+  input:disabled { opacity: .45; }
   /* Beta code, terms */
   .note { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 4px 16px; margin: 14px 0; }
   .note summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
@@ -241,11 +245,13 @@
 
   <section data-step="first">
     <h2><span class="n">7</span>First plan</h2>
-    <p class="hint">We'll set it up so it's ready on day one. Skip anything you don't know.</p>
+    <p class="hint">Skip any TBD details. You can add these later.</p>
     <label class="f">What<input id="evTitle" maxlength="80" placeholder="Lake week 2027"></label>
     <div class="row"><label class="f">From<input id="evStart" type="date"></label><label class="f">To<input id="evEnd" type="date"></label></div>
+    <label class="tbd"><input type="checkbox" id="datesTbd">Dates TBD</label>
     <label class="f">Where<input id="evWhere" maxlength="200" placeholder="Town, or the rental's address"></label>
-    <p class="sub">Who's invited? (optional)</p>
+    <label class="tbd"><input type="checkbox" id="whereTbd">Place TBD</label>
+    <p class="sub">Who's invited?</p>
     <p class="hint" style="margin-top:-4px">People you add here can sign in right away, no approval needed. Anyone else can ask to join later.</p>
     <div class="people" id="people"></div>
     <button type="button" class="addrow" id="add-person"><span id="ico-plus"></span>Another person</button>
