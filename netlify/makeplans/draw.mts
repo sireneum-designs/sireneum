@@ -80,7 +80,7 @@ CHAOS CARDS (use 0–2 of them)
 - caption shape: ${cards.caption}
 ${earlier.length ? `\nEARLIER VERSIONS (make this one clearly different in idea and composition):\n${earlier.map((c, i) => `- v${i + 1}: ${c}`).join("\n")}` : ""}
 
-Draw all four pieces now and deliver them with the deliver_drawings tool.`
+Draw all four pieces now. Answer only by calling the deliver_drawings tool, once, with all of them.`
 }
 
 const TOOL = {
@@ -111,16 +111,17 @@ async function claude(system: string, messages: unknown[]) {
       max_tokens: 16000,
       system,
       tools: [TOOL],
-      tool_choice: { type: "tool", name: TOOL.name },
+      // Some models don't allow forcing a tool, so it's requested in the prompt instead.
+      tool_choice: { type: "auto" },
       messages,
     }),
     signal: AbortSignal.timeout(300_000),
   })
   const data = await r.json() as any
   if (!r.ok) throw new Error(`Claude API ${r.status}: ${data?.error?.message || "error"}`)
-  const use = data.content?.find((b: any) => b.type === "tool_use")
-  if (!use) throw new Error("no drawings returned")
-  return { input: use.input as Record<string, any>, usage: data.usage }
+  const use = data.content?.find((b: any) => b.type === "tool_use" && b.name === TOOL.name)
+  if (!use) throw new Error(`no drawings returned (stop: ${data.stop_reason})`)
+  return { input: use.input as Record<string, any>, id: use.id as string, content: data.content, usage: data.usage }
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -154,15 +155,15 @@ export async function drawVersion(a: Answers, opts: { colors: { accent: string, 
   await opts.onStage?.("checking")
   // Look at what actually rendered, then fix.
   const look = [
-    { type: "text", text: "Here is how your three drawings rendered (scene, badge, sticker). Check each one like an art director: anything cut off at the edges, lettering that overflows, overlaps or runs off the ring, shapes that don't read as what they're meant to be, clutter, anything off-style or off-brief. Then deliver the corrected full set with the same tool (keep what works; fix what doesn't)." },
+    { type: "text", text: "Here is how your three drawings rendered (scene, badge, sticker). Check each one like an art director: anything cut off at the edges, lettering that overflows, overlaps or runs off the ring, shapes that don't read as what they're meant to be, clutter, anything off-style or off-brief. Then deliver the corrected full set by calling deliver_drawings again (keep what works; fix what doesn't)." },
     ...(["scene", "badge", "sticker"] as Kind[]).map(k => ({ type: "image", source: { type: "base64", media_type: "image/png", data: b64(draft.png[k]) } })),
   ]
   let final = draft
   try {
     const two = await claude(system, [
       { role: "user", content: first },
-      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: TOOL.name, input: one.input }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "Rendered." }, ...look] },
+      { role: "assistant", content: one.content },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: one.id, content: "Rendered." }, ...look] },
     ])
     final = await finish(two.input, opts.colors)
   } catch (e) {
