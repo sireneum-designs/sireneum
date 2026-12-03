@@ -4,6 +4,7 @@
 //   covers/index.json    default cover pictures for groups that upload no photo; files at covers/<key>.jpg
 import { getStore } from "@netlify/blobs"
 import { seedLooks, type LookEntry, type CoverEntry } from "./draw.mts"
+import SEED_COVERS from "./seed-covers.json" with { type: "json" }
 
 const store = () => getStore({ name: "makeplans", consistency: "strong" })
 const slug = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)
@@ -11,11 +12,13 @@ export type LookStats = Record<string, { shown: number, picked: number }>
 export type Cover = CoverEntry & { focus_x: number, focus_y: number, active: boolean, added: string, used?: number, rights?: string }
 
 export async function getLooks(): Promise<LookEntry[]> {
-  const list = await store().get("looks/catalog.json", { type: "json" }) as LookEntry[] | null
-  if (list?.length) return list
-  const seeded = seedLooks()
-  await store().setJSON("looks/catalog.json", seeded)
-  return seeded
+  const list = (await store().get("looks/catalog.json", { type: "json" }) as LookEntry[] | null) || []
+  // New seed looks (added in draw.mts) join the catalogue once; looks are retired, never deleted, so nothing comes back.
+  const missing = seedLooks().filter(l => !list.some(x => x.key === l.key))
+  if (!missing.length) return list
+  const next = [...list, ...missing]
+  await store().setJSON("looks/catalog.json", next)
+  return next
 }
 const saveLooks = (list: LookEntry[]) => store().setJSON("looks/catalog.json", list)
 
@@ -63,25 +66,22 @@ export async function countLook(key: string | undefined, field: "shown" | "picke
 
 // ---------- covers ----------
 export async function getCovers(): Promise<Cover[]> {
-  const list = await store().get("covers/index.json", { type: "json" }) as Cover[] | null
-  if (list) return list
-  // First use: start the library with Sireneum's own seed pictures (served from public/makeplans/seed/).
+  const list = (await store().get("covers/index.json", { type: "json" }) as Cover[] | null) || []
+  // Seed pictures (public/makeplans/seed/, listed in seed-covers.json) join the library once each; a deleted seed
+  // stays deleted (covers/removed.json).
+  const removed = new Set((await store().get("covers/removed.json", { type: "json" }) as string[] | null) || [])
+  const missing = (SEED_COVERS as Omit<Cover, "active" | "added" | "used">[]).filter(c => !removed.has(c.key) && !list.some(x => x.key === c.key))
+  if (!missing.length) return list
   const base = process.env.DEPLOY_PRIME_URL || process.env.URL || "https://sireneum.com"
-  const seeded: Cover[] = []
-  for (const s of SEED_COVERS) {
-    const r = await fetch(`${base}/makeplans/seed/${s.key}.jpg`).catch(() => null)
+  for (const c of missing.slice(0, 8)) { // a few per call, so no single request runs long
+    const r = await fetch(`${base}/makeplans/seed/${c.key}.jpg`).catch(() => null)
     if (!r?.ok) continue
-    await store().set(`covers/${s.key}.jpg`, await r.arrayBuffer())
-    seeded.push({ ...s, active: true, added: "2026-12-03", used: 0 })
+    await store().set(`covers/${c.key}.jpg`, await r.arrayBuffer())
+    list.push({ ...c, active: true, added: new Date().toISOString().slice(0, 10), used: 0 })
   }
-  if (seeded.length) await store().setJSON("covers/index.json", seeded)
-  return seeded
+  await store().setJSON("covers/index.json", list)
+  return list
 }
-const SEED_COVERS = [{
-  key: "canyon-tree", title: "Canyon tree",
-  description: "A lone figure resting on a pale canyon ledge under a huge orange tree growing out of a flat rock; sketchy, airy, calm, a little magical.",
-  tags: ["outdoors", "desert", "canyon", "hiking", "calm", "adventure", "illustration"], focus_x: 0.55, focus_y: 0.45, rights: "From the Make Plans demo",
-}]
 export async function addCover(meta: Partial<Cover>, jpeg: Uint8Array) {
   if (!meta.title) throw new Error("Give the picture a title.")
   if (jpeg.length < 1000 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Upload a JPEG picture.")
@@ -112,6 +112,8 @@ export async function updateCover(key: string, patch: Partial<Cover>) {
   return c
 }
 export async function deleteCover(key: string) {
+  const removed = (await store().get("covers/removed.json", { type: "json" }) as string[] | null) || []
+  await store().setJSON("covers/removed.json", [...new Set([...removed, key])])
   await store().setJSON("covers/index.json", (await getCovers()).filter(c => c.key !== key))
   await store().delete(`covers/${key}.jpg`)
 }

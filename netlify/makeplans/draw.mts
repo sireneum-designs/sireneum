@@ -78,6 +78,63 @@ export const LOOKS: Record<string, Look> = {
     sticker: `A pixel-art character or object (12px cells) with a 1-cell ink outline.`,
     sketch: false,
   },
+  // From Sireneum's own image collection (Dec 2026).
+  sunbaked: {
+    name: "Sun-baked modernism",
+    style: `Painted flat planes of sunlit plaster: terracotta, burnt orange, cream and a deep blue sky, crisp hard-edged shadows, arches, stairs and simple walls, one tree or plant as the living thing. No outlines; quiet, warm, late-afternoon light. Built from big flat shapes with a slightly chalky texture (an feTurbulence grain at low opacity is fine).`,
+    badge: `A rounded-square tile of flat color planes: an arch or doorway shape cut into a sunlit wall with a hard shadow and a small tree, and one short word (at most 10 letters) in straight lettering on the wall.`,
+    sticker: `The character or object as flat sunlit shapes with one hard-edged shadow side, no outlines, on a small patch of ground.`,
+    sketch: false,
+  },
+  inkwash: {
+    name: "Ink and watercolor sketch",
+    style: `A quick architect's ink sketch with loose, confident lines that overshoot, plus a few bright watercolor splashes (blobs of the main and accent colors at 60–80% opacity, edges irregular) that don't stay inside the lines. Mostly white paper; lively and light.`,
+    badge: `A loose ink circle or square drawn in one stroke with a gap, a simple sketched pictogram inside, one watercolor splash behind it, and a short word (at most 12 letters) hand-lettered straight across.`,
+    sticker: `A loose ink drawing (stroke 4–6) with a watercolor blob of color behind it, slightly offset.`,
+    sketch: true,
+  },
+  etching: {
+    name: "Pen-and-ink etching",
+    style: `Black-and-white engraving like an old book plate: fine parallel hatching and cross-hatching for shade, many thin lines, strong light and shadow, detailed but orderly. Ink #1E2420 on paper; at most one small accent of color. Storybook and timeless.`,
+    badge: `An oval or circular engraved medallion with a double rule border, a hatched pictogram inside, and lettering in a straight ribbon or on a circular path.`,
+    sticker: `A hatched ink engraving of the character or object (thin lines, hatching for shadow), no color fill except one accent detail.`,
+    sketch: false,
+  },
+  woodblock: {
+    name: "Woodblock collage",
+    style: `A layered woodblock-print collage: flat layers of mountains, hills, water bands and clouds with soft paper edges, stylized waves and blossoms, a big round sun or moon; gentle pinks, muted greens, ink blues and cream, using the given colors. Calm and decorative, like torn and printed papers layered together.`,
+    badge: `A square cartouche with a printed border, layered flat hills and a round sun inside, and one short word (at most 10 letters) in a vertical or straight label block.`,
+    sticker: `The character or object as flat printed shapes with a thin ink keyline and a few decorative pattern details (waves, dots).`,
+    sketch: false,
+  },
+  mapmosaic: {
+    name: "Map mosaic",
+    style: `A city or route map made as a collage: a grid of small paper squares and rectangles in muted neutrals with patches of the main and accent colors, thin white streets, one or two bold curving ribbons for a river, highway or route, and a few dots for places. Abstract, crafty, from above.`,
+    badge: `A square of map mosaic (a street grid of small blocks) with one bold route ribbon and a pin or star where they meet; one short word (at most 8 letters) on a paper label.`,
+    sticker: `The object or character cut from map-mosaic paper (filled with small colored blocks and street lines) with a thick paper-white border.`,
+    sketch: false,
+  },
+  marbled: {
+    name: "Marbled swirl",
+    style: `Liquid marbling: bold flowing bands of color swirling around each other like oil on water or marbled paper, ringed by thin contrasting lines, inside simple big shapes (a planet, a hill, a balloon). Playful, cosmic, festive. Build swirls from smooth overlapping paths; no noise filters.`,
+    badge: `A circle filled with marbled swirl bands in the given colors, a thin ring around it, and one short word (at most 8 letters) in straight lettering on a band.`,
+    sticker: `The character or object filled with marbled swirls, with a thick ink outline (stroke 6–8).`,
+    sketch: false,
+  },
+  papercut: {
+    name: "Paper-cut collage",
+    style: `Cut and torn paper collage: shapes with slightly ragged edges in layered earthy tones (moss, rust, gold, cream) and the given colors, small offset shadows under each layer, repeated forms in a row (trees, houses, tents). Crafty, warm, handmade.`,
+    badge: `A torn-paper square or circle with layered cut-paper shapes forming one symbol and a short word (at most 10 letters) on a strip of paper tape.`,
+    sticker: `The character or object built from 3–5 layered cut-paper pieces with small offset shadows.`,
+    sketch: true,
+  },
+  vignette: {
+    name: "World in a bubble",
+    style: `A small world held inside a circle or glass sphere: a monochrome ink landscape (lake, pines, cactus, mountains, moon, birds) contained in a round vignette with a soft highlight arc, floating on reflective water or white space. Mostly black and white, quiet and dreamy; one accent color at most.`,
+    badge: `A circle containing a tiny monochrome landscape (one tree or cactus, water, a moon), a glassy highlight arc, and lettering on a circular path outside it.`,
+    sticker: `The character or object inside a clear bubble with a highlight arc and a reflection below.`,
+    sketch: false,
+  },
 }
 export const seedLooks = (): LookEntry[] => Object.entries(LOOKS).map(([key, l]) => ({ key, ...l, status: "active", source: "seed", added: "2026-12-03" }))
 const lookOf = (d?: Direction) => d?.lookSpec || LOOKS[d?.look || ""] || LOOKS.drafting

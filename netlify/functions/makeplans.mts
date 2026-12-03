@@ -172,6 +172,23 @@ async function submit(req: Request, s: Sub, body: any) {
   if (!(await startPlan(req, s))) await notify(`Couldn't start drawings: ${s.answers.name || "(unnamed)"}`, `Run ${s.id}. Use "Draw a version" on the admin page: ${origin(req)}/makeplans/admin/`)
   return json({ ok: true })
 }
+// Admin: a fresh run from an earlier one's answers and pictures, drawn again from scratch (new plan, new looks).
+// Costs drawing tokens only; nothing is launched until approved.
+async function copyRun(req: Request, from: Sub, name?: string) {
+  const now = new Date().toISOString()
+  const answers = structuredClone(from.answers || {})
+  if (name) answers.name = String(name).slice(0, 60)
+  const s: Sub = { id: rand(16), token: rand(32), code: from.code, created: now, updated: now, status: "submitted", answers, pictures: from.pictures || 0,
+    steps: from.steps || {}, lastStep: "sent", versions: [], chosen: 0, timing: { ...from.timing }, approveToken: rand(32),
+    log: [`copied from run ${from.id} (${from.answers?.name || "unnamed"}); planning drawings`] }
+  for (let i = 0; i < s.pictures; i++) {
+    const d = await store().get(`pics/${from.id}/${i}.jpg`, { type: "arrayBuffer" })
+    if (d) await store().set(`pics/${s.id}/${i}.jpg`, d)
+  }
+  await putSub(s)
+  if (!(await startPlan(req, s))) return err("Copied, but couldn't start the drawings. Use Draw a version on it.", 502)
+  return json({ id: s.id })
+}
 async function survey(s: Sub, body: any) {
   s.survey = { felt: String(body.felt || "").slice(0, 30), text: String(body.text || "").slice(0, 4000), at: new Date().toISOString() }
   await putSub(s)
@@ -438,6 +455,11 @@ export default async (req: Request) => {
         if (s.planStatus !== "done") return (await startPlan(req, s)) ? json({ ok: true, planning: true }) : err("Couldn't start planning.", 502)
         const n = await redraw(req, s)
         return n ? json({ n }) : err("Couldn't start drawing.", 502)
+      }
+      const cp = route.match(/^admin\/copy\/([a-z0-9]+)$/)
+      if (m === "POST" && cp) {
+        const from = await getSub(cp[1]); if (!from) return err("Not found", 404)
+        return await copyRun(req, from, (await req.json().catch(() => ({}))).name)
       }
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
       if (m === "POST" && re) {

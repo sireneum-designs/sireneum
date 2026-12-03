@@ -218,6 +218,7 @@ async function load() {
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
         ${s.status === "launching" ? `<button class="quiet" data-relaunch="${s.id}" style="margin-top:6px" title="If the launch never reported back">Launch again</button>` : ""}
+        ${s.status !== "draft" ? `<button class="quiet" data-copy="${s.id}" data-name="${esc(s.name || "")}" style="margin-top:6px" title="Same answers and pictures, drawn again from scratch">Copy as new test</button>` : ""}
         <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="7" class="muted">No runs yet.</td></tr>`}</table>
@@ -309,6 +310,15 @@ document.addEventListener("click", async (e) => {
     dr.disabled = true;
     try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
     catch (err) { alert(err.message); dr.disabled = false; }
+  }
+  const cpy = e.target.closest("[data-copy]");
+  if (cpy) {
+    const name = prompt("Name for the new test (same answers and pictures; new drawings):", cpy.dataset.name ? `${cpy.dataset.name} 2` : "");
+    if (name === null) return;
+    cpy.disabled = true;
+    try { await api(`admin/copy/${cpy.dataset.copy}`, { method: "POST", body: JSON.stringify({ name }) }); load(); }
+    catch (err) { alert(err.message); cpy.disabled = false; }
+    return;
   }
   const rl = e.target.closest("[data-relaunch]");
   if (rl && confirm("Start the launcher again for this run? (A deploy costs 15 Netlify credits.)")) {
