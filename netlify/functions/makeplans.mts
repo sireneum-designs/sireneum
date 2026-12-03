@@ -369,6 +369,22 @@ export default async (req: Request) => {
       if (m === "POST" && route === "admin/codes") return await saveCode(await req.json())
       const del = route.match(/^admin\/codes\/([A-Z0-9-]+)$/)
       if (m === "DELETE" && del) { await store().delete(`codes/${del[1]}.json`); return json({ ok: true }) }
+      // Everything about one run in one file (answers, timings, pictures, every drawing and what fed it), for review.
+      const ex = route.match(/^admin\/run\/([a-z0-9]+)$/)
+      if (m === "GET" && ex) {
+        const s = await getSub(ex[1]); if (!s) return err("Not found", 404)
+        const b64 = async (key: string) => { const d = await store().get(key, { type: "arrayBuffer" }); return d ? Buffer.from(d).toString("base64") : null }
+        const pictures = []
+        for (let i = 0; i < s.pictures; i++) pictures.push(await b64(`pics/${s.id}/${i}.jpg`))
+        const versions = []
+        for (const v of s.versions) {
+          const files: Record<string, string | null> = {}
+          if (v.status === "done") for (const k of KINDS3) { files[`${k}.svg`] = await b64(`art/${s.id}/v${v.n}/${k}.svg`); files[`${k}.png`] = await b64(`art/${s.id}/v${v.n}/${k}.png`) }
+          versions.push({ ...v, job: undefined, files })
+        }
+        const { token, approveToken, ...rest } = s
+        return json({ ...rest, versions, pictures })
+      }
       // Draw (another) version for a run that's already been sent, e.g. after a drawing failure was fixed.
       const ad = route.match(/^admin\/draw\/([a-z0-9]+)$/)
       if (m === "POST" && ad) {

@@ -86,6 +86,7 @@ async function load() {
       <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
+        <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="6" class="muted">No runs yet.</td></tr>`}</table>
 
@@ -114,6 +115,16 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+  const ex = e.target.closest("[data-export]");
+  if (ex) {
+    ex.disabled = true;
+    try {
+      const d = await api(`admin/run/${ex.dataset.export}`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: "application/json" }));
+      Object.assign(document.createElement("a"), { href: url, download: `makeplans-run-${ex.dataset.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json` }).click();
+    } catch (err) { alert(err.message); }
+    ex.disabled = false;
+  }
   const dr = e.target.closest("[data-draw]");
   if (dr) {
     dr.disabled = true;
