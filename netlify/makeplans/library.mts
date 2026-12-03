@@ -65,19 +65,23 @@ export async function countLook(key: string | undefined, field: "shown" | "picke
 }
 
 // ---------- covers ----------
-export async function getCovers(): Promise<Cover[]> {
-  const list = (await store().get("covers/index.json", { type: "json" }) as Cover[] | null) || []
+export async function getCovers(base?: string): Promise<Cover[]> {
+  let list = (await store().get("covers/index.json", { type: "json" }) as Cover[] | null) || []
+  // Seeds saved before 3 Dec's fix may hold a web page instead of the picture: drop them so they're fetched again.
+  const seedKeys = new Set((SEED_COVERS as { key: string }[]).map(c => c.key))
+  if (base && list.some(c => seedKeys.has(c.key) && !(c as any).verified)) list = list.filter(c => !seedKeys.has(c.key) || (c as any).verified)
   // Seed pictures (public/makeplans/seed/, listed in seed-covers.json) join the library once each; a deleted seed
   // stays deleted (covers/removed.json).
   const removed = new Set((await store().get("covers/removed.json", { type: "json" }) as string[] | null) || [])
   const missing = (SEED_COVERS as Omit<Cover, "active" | "added" | "used">[]).filter(c => !removed.has(c.key) && !list.some(x => x.key === c.key))
-  if (!missing.length) return list
-  const base = process.env.DEPLOY_PRIME_URL || process.env.URL || "https://sireneum.com"
+  // Fetched from the deploy that's asking (a preview has files the live site doesn't), and only kept if it's a JPEG.
+  if (!missing.length || !base) return list
   for (const c of missing.slice(0, 8)) { // a few per call, so no single request runs long
     const r = await fetch(`${base}/makeplans/seed/${c.key}.jpg`).catch(() => null)
-    if (!r?.ok) continue
-    await store().set(`covers/${c.key}.jpg`, await r.arrayBuffer())
-    list.push({ ...c, active: true, added: new Date().toISOString().slice(0, 10), used: 0 })
+    const data = r?.ok ? new Uint8Array(await r.arrayBuffer()) : null
+    if (!data || data[0] !== 0xff || data[1] !== 0xd8) continue
+    await store().set(`covers/${c.key}.jpg`, data.buffer as ArrayBuffer)
+    list.push({ ...c, active: true, added: new Date().toISOString().slice(0, 10), used: 0, verified: true } as Cover)
   }
   await store().setJSON("covers/index.json", list)
   return list

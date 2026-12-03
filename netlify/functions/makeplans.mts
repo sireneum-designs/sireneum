@@ -54,13 +54,14 @@ const isLauncher = (req: Request) => { const k = env("LAUNCH_SECRET"); return k.
 
 export type Version = { n: number, status: string, job?: string | null, direction?: number, look?: string, title?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
 export type Sub = {
+  num?: number, archived?: boolean,
   id: string, token: string, code: string, created: string, updated: string,
   status: "draft" | "submitted" | "launching" | "live" | "failed",
   answers: Record<string, any>, pictures: number,
   steps: Record<string, number>, lastStep: string,
   versions: Version[], chosen: number, survey?: { felt?: string, text?: string, at: string },
   timing?: { startedAt?: string, submittedAt?: string, activeMs?: number },
-  approveToken?: string, site?: { url?: string, netlify?: string, neon?: string, betaSite?: string, error?: string }, log: string[],
+  approveToken?: string, site?: { url?: string, netlify?: string, neon?: string, betaSite?: string, error?: string, paused?: boolean }, log: string[],
   origin?: string, plan?: any, planStatus?: string, planJob?: string | null, planError?: string, readyNotified?: boolean,
 }
 const getSub = (id: string) => store().get(`subs/${id}.json`, { type: "json" }) as Promise<Sub | null>
@@ -83,6 +84,19 @@ const notify = (subject: string, text: string) => mail(env("MAKEPLANS_NOTIFY"), 
 const origin = (req: Request) => new URL(req.url).origin
 
 // ---------- questionnaire ----------
+// Serial numbers (runs #1, #2…): a counter blob written only if nobody else wrote it in between.
+async function nextNumber(key: string, atLeast = 0): Promise<number> {
+  for (let i = 0; i < 8; i++) {
+    const cur = await store().getWithMetadata(key, { type: "json" }) as any
+    const n = Math.max(Number(cur?.data?.n) || 0, atLeast) + 1
+    const w = cur ? await store().setJSON(key, { n }, { onlyIfMatch: cur.etag }) : await store().setJSON(key, { n }, { onlyIfNew: true })
+    if (w.modified) return n
+  }
+  throw new Error("couldn't number the run, try again")
+}
+// Readable beta codes: no 0/O/1/I/L to mix up.
+const CODE_CHARS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+const newCode = () => `MP-${Array.from(crypto.getRandomValues(new Uint8Array(5)), b => CODE_CHARS[b % CODE_CHARS.length]).join("")}`
 async function start(body: any) {
   const code = String(body.code || "").trim().toUpperCase()
   if (!CODE.test(code)) return err("That code doesn't look right.", 400)
@@ -91,7 +105,7 @@ async function start(body: any) {
   if (c.expires && Date.parse(c.expires) < Date.now()) return err("That code has expired.", 410)
   if (c.maxUses && c.uses >= c.maxUses) return err("That code has been used up.", 410)
   const now = new Date().toISOString()
-  const s: Sub = { id: rand(16), token: rand(32), code, created: now, updated: now, status: "draft", answers: {}, pictures: 0,
+  const s: Sub = { num: await nextNumber("counters/runs.json"), id: rand(16), token: rand(32), code, created: now, updated: now, status: "draft", answers: {}, pictures: 0,
     steps: {}, lastStep: "", versions: [], chosen: 0, timing: { startedAt: now }, log: [`started with ${code}`] }
   await putSub(s)
   return json({ id: s.id, token: s.token, label: c.label || "" })
@@ -178,9 +192,9 @@ async function copyRun(req: Request, from: Sub, name?: string) {
   const now = new Date().toISOString()
   const answers = structuredClone(from.answers || {})
   if (name) answers.name = String(name).slice(0, 60)
-  const s: Sub = { id: rand(16), token: rand(32), code: from.code, created: now, updated: now, status: "submitted", answers, pictures: from.pictures || 0,
+  const s: Sub = { num: await nextNumber("counters/runs.json"), id: rand(16), token: rand(32), code: from.code, created: now, updated: now, status: "submitted", answers, pictures: from.pictures || 0,
     steps: from.steps || {}, lastStep: "sent", versions: [], chosen: 0, timing: { ...from.timing }, approveToken: rand(32),
-    log: [`copied from run ${from.id} (${from.answers?.name || "unnamed"}); planning drawings`] }
+    log: [`copied from run #${from.num ?? "?"} ${from.id} (${from.answers?.name || "unnamed"}); planning drawings`] }
   for (let i = 0; i < s.pictures; i++) {
     const d = await store().get(`pics/${from.id}/${i}.jpg`, { type: "arrayBuffer" })
     if (d) await store().set(`pics/${s.id}/${i}.jpg`, d)
@@ -252,6 +266,8 @@ async function coverFor(s: any) {
 async function launchData(req: Request, id: string) {
   const s = await getSub(id)
   if (!s) return err("Not found", 404)
+  // Archived or no longer launching: the launcher stops here, before creating anything.
+  if (s.archived || s.status !== "launching") return err(`This run isn't launching (${s.archived ? "archived" : s.status}).`, 410)
   const b64 = async (key: string) => { const d = await store().get(key, { type: "arrayBuffer" }); return d ? Buffer.from(d).toString("base64") : null }
   const versions = []
   for (const v of s.versions.filter(x => x.status === "done")) {
@@ -276,6 +292,13 @@ async function launched(req: Request, id: string, body: any) {
   const s = await getSub(id)
   if (!s) return err("Not found", 404)
   const at = new Date().toISOString()
+  if (s.archived) {
+    // Archived while the launcher was running: keep what it made on record, change nothing else.
+    s.site = { ...s.site, ...(body.url ? { url: String(body.url) } : {}), ...(body.netlify ? { netlify: String(body.netlify) } : {}), ...(body.neon ? { neon: String(body.neon) } : {}) }
+    s.log.push(`launcher reported ${body.ok ? "a live site" : "a failure"} after archiving`); await putSub(s)
+    await notify(`Archived run finished launching: ${s.answers?.name}`, `${body.url || body.error || ""}\nPause or remove it from the admin page.`)
+    return json({ ok: true, archived: true })
+  }
   if (body.neon) s.site = { ...s.site, neon: String(body.neon) }
   if (body.netlify) s.site = { ...s.site, netlify: String(body.netlify) }
   await recordCost(id, [
@@ -306,6 +329,15 @@ async function launched(req: Request, id: string, body: any) {
 
 // ---------- reports from beta apps ----------
 const KINDS = new Set(["feedback", "survey", "error", "usage", "event"])
+// Each app asks about once a minute whether Sireneum has paused it (admin → Pause app).
+async function appStatus(req: Request) {
+  const site = req.headers.get("x-beta-site") || "", key = req.headers.get("x-beta-key") || ""
+  if (!/^[a-z0-9-]{3,60}$/.test(site)) return err("unknown app", 401)
+  const rec = await store().get(`sites/${site}.json`, { type: "json" }) as any
+  if (!rec || !safeEqual(await sha(key), rec.keyHash)) return err("unknown app", 401)
+  const p = await store().get(`paused/${site}.json`, { type: "json" }) as any
+  return json({ paused: Boolean(p?.paused) }, 200)
+}
 async function report(req: Request, kind: string) {
   if (!KINDS.has(kind)) return err("Not found", 404)
   const site = req.headers.get("x-beta-site") || "", key = req.headers.get("x-beta-key") || ""
@@ -336,10 +368,18 @@ async function listJSON(prefix: string, limit = 200) {
   const keys = blobs.map(b => b.key).sort().reverse().slice(0, limit)
   return Promise.all(keys.map(async k => ({ key: k, ...(await store().get(k, { type: "json" }) as any) })))
 }
-async function overview() {
+async function overview(req: Request) {
+  // Runs from before numbering get numbers in the order they were started (once).
+  const all = (await listJSON("subs/", 500)) as any[]
+  const unnumbered = all.filter(x => !x.num).sort((a, b) => String(a.created).localeCompare(String(b.created)))
+  if (unnumbered.length) {
+    const top = Math.max(0, ...all.map(x => Number(x.num) || 0))
+    for (const [i, x] of unnumbered.entries()) { const { key, ...sub } = x; sub.num = top + i + 1; await putSub(sub as Sub) }
+    await store().setJSON("counters/runs.json", { n: top + unnumbered.length })
+  }
   const codes = await listJSON("codes/")
   const subs = (await listJSON("subs/", 500)).map((s: any) => ({
-    id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
+    num: s.num, archived: Boolean(s.archived), id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
     lastStep: s.lastStep, steps: s.steps, pictures: s.pictures, versions: s.versions?.map((v: any) => ({ n: v.n, status: v.status, title: v.title, concept: v.concept, scale: v.scale, error: v.error })),
     chosen: s.chosen, survey: s.survey, timing: s.timing, site: s.site, log: s.log, planStatus: s.planStatus, planError: s.planError,
     approve: ["submitted", "failed"].includes(s.status) ? `/api/makeplans/approve?id=${s.id}&t=${s.approveToken}` : null,
@@ -361,10 +401,11 @@ async function overview() {
     x.cost = { setup, app, neon, usd: setup.usd + (app?.usd || 0) + (neon?.usd || 0) }
   }))
   return json({ codes, subs, inbox, usage, rates: RATES, neonKey: Boolean(process.env.NEON_API_KEY),
-    looks: await getLooks(), lookStats: await getLookStats(), covers: await getCovers() })
+    looks: await getLooks(), lookStats: await getLookStats(), covers: await getCovers(origin(req)) })
 }
 async function saveCode(body: any) {
-  const code = String(body.code || "").trim().toUpperCase()
+  let code = String(body.code || "").trim().toUpperCase()
+  if (!code) { do code = newCode(); while (await store().get(`codes/${code}.json`)) }
   if (!CODE.test(code)) return err("Codes: 3–40 letters, numbers or dashes.", 400)
   const prev = await store().get(`codes/${code}.json`, { type: "json" }) as any
   const days = Number(body.expiresDays)
@@ -372,7 +413,7 @@ async function saveCode(body: any) {
     code, label: String(body.label || "").slice(0, 80), maxUses: Math.max(0, Number(body.maxUses) || 0), uses: prev?.uses || 0,
     expires: days > 0 ? new Date(Date.now() + days * 864e5).toISOString() : null, created: prev?.created || new Date().toISOString(),
   })
-  return json({ ok: true })
+  return json({ ok: true, code })
 }
 
 export default async (req: Request) => {
@@ -413,10 +454,11 @@ export default async (req: Request) => {
       if (m === "POST" && launch[1] === "launched") return await launched(req, launch[2], await req.json())
     }
     const rep = route.match(/^beta\/(\w+)$/)
+    if (m === "GET" && route === "beta/status") return await appStatus(req)
     if (rep && m === "POST") return await report(req, rep[1])
     if (route.startsWith("admin/")) {
       if (!isAdmin(req)) return err("Wrong admin key.", 401)
-      if (m === "GET" && route === "admin/overview") return await overview()
+      if (m === "GET" && route === "admin/overview") return await overview(req)
       if (m === "POST" && route === "admin/looks") return json({ look: await upsertLook(await req.json()) })
       if (m === "POST" && route === "admin/covers") {
         const b = await req.json()
@@ -455,6 +497,23 @@ export default async (req: Request) => {
         if (s.planStatus !== "done") return (await startPlan(req, s)) ? json({ ok: true, planning: true }) : err("Couldn't start planning.", 502)
         const n = await redraw(req, s)
         return n ? json({ n }) : err("Couldn't start drawing.", 502)
+      }
+      const ar = route.match(/^admin\/(archive|pause)\/([a-z0-9]+)$/)
+      if (m === "POST" && ar) {
+        const s = await getSub(ar[2]); if (!s) return err("Not found", 404)
+        const on = Boolean((await req.json().catch(() => ({}))).on)
+        if (ar[1] === "archive") {
+          s.archived = on
+          if (on && s.status === "launching") s.status = "failed"
+          s.log.push(on ? "archived" : "unarchived")
+        } else {
+          if (!s.site?.betaSite) return err("This run has no app to pause.", 400)
+          s.site = { ...s.site, paused: on }
+          await store().setJSON(`paused/${s.site.betaSite}.json`, { paused: on, at: new Date().toISOString() })
+          s.log.push(on ? "app paused" : "app resumed")
+        }
+        await putSub(s)
+        return json({ ok: true })
       }
       const cp = route.match(/^admin\/copy\/([a-z0-9]+)$/)
       if (m === "POST" && cp) {

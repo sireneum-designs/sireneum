@@ -20,6 +20,14 @@
   button, .btn { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
   button.quiet { background: none; color: var(--ink); border: 1px solid var(--line); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  details.sect > summary { list-style: none; cursor: pointer; }
+  details.sect > summary::-webkit-details-marker { display: none; }
+  details.sect > summary h2 { display: flex; align-items: center; gap: 10px; }
+  details.sect > summary h2::before { content: ""; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
+  details.sect[open] > summary h2::before { transform: rotate(45deg); }
+  .count { font-size: 14px; font-weight: 400; }
+  button.danger { color: var(--bad); border-color: currentColor; }
+  tr.archived { opacity: .55; }
   .cost { font-size: 12px; line-height: 1.5; min-width: 190px; }
   .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
   /* One tile per drawn version: number in the corner; a failed one opens its error */
@@ -71,7 +79,7 @@ function looksSection(d) {
   const st = d.lookStats || {};
   const order = { proposed: 0, active: 1, retired: 2 };
   const rows = LOOKS_CACHE.slice().sort((a, b) => order[a.status] - order[b.status] || ((st[b.key]?.picked || 0) - (st[a.key]?.picked || 0)));
-  return `<h2>Looks</h2>
+  return `<details class="sect"><summary><h2>Looks <span class="muted count">${LOOKS_CACHE.filter((l) => l.status === "active").length} active${LOOKS_CACHE.some((l) => l.status === "proposed") ? ` · ${LOOKS_CACHE.filter((l) => l.status === "proposed").length} proposed` : ""}</span></h2></summary>
   <p class="muted" style="margin-top:-4px">Each setup gets 3 different active looks. Looks that organizers pick more often come up more; new ones get a few turns first. The planner may suggest new looks; they wait here as "proposed" until you approve them.</p>
   <table><tr><th>Look</th><th>Status</th><th>Dealt</th><th>Picked</th><th>From</th><th></th></tr>
   ${rows.map((l) => { const x = st[l.key] || { shown: 0, picked: 0 }; return `<tr>
@@ -91,11 +99,11 @@ function looksSection(d) {
       <textarea name="sticker" rows="2" placeholder="The sticker: how the character or object is drawn" required></textarea>
       <label class="row"><input type="checkbox" name="sketch"> Hand-drawn wobble</label>
       <div class="row"><button>Save look</button></div>
-    </form></details>`;
+    </form></details></details>`;
 }
 function coversSection(d) {
   const covers = d.covers || [];
-  return `<h2>Cover pictures</h2>
+  return `<details class="sect"><summary><h2>Cover pictures <span class="muted count">${covers.filter((c) => c.active).length} on</span></h2></summary>
   <p class="muted" style="margin-top:-4px">Used when a group uploads no photo of their own: the planner picks the one that suits them, shown as-is and washed in their colors. Only add pictures you have the rights to use.</p>
   <div class="grid">${covers.map((c) => `<div class="card${c.active ? "" : " off"}">
     <img src="/api/makeplans/cover?k=${encodeURIComponent(c.key)}" alt="" style="width:100%;aspect-ratio:4/3;object-fit:cover;object-position:${c.focus_x * 100}% ${c.focus_y * 100}%;border-radius:6px;filter:grayscale(${c.active ? 0 : 1})">
@@ -110,7 +118,7 @@ function coversSection(d) {
     <input name="tags" placeholder="Tags, comma separated: outdoors, desert, calm">
     <input name="rights" placeholder="Rights: e.g. my own, licensed from…">
     <div class="row"><label>Focus <input name="focus_x" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> across</label><label><input name="focus_y" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> down</label><button>Add picture</button></div>
-  </form>`;
+  </form></details>`;
 }
 // Shrink to a JPEG under ~1600px wide before upload.
 async function toJpeg(file) {
@@ -149,7 +157,7 @@ function costSection(d) {
   const rows = Object.entries(by).sort((x, y) => y[1].usd - x[1].usd);
   const tot = rows.reduce((t, [, b]) => ({ anthropic: t.anthropic + b.anthropic, cr: t.cr + b.setupCr + b.appCr, usd: t.usd + b.usd }), { anthropic: 0, cr: 0, usd: 0 });
   const R = d.rates;
-  return `<h2>Costs</h2>
+  return `<details class="sect" open><summary><h2>Costs <span class="muted count">${usd(tot.usd)}</span></h2></summary>
   <div class="row" style="gap:12px;margin-bottom:10px">
     <div class="card"><span class="muted">All runs</span><br><b style="font-size:20px">${usd(tot.usd)}</b></div>
     <div class="card"><span class="muted">Anthropic (covered up to $${R.anthropic.includedMonthlyUsd}/mo)</span><br><b style="font-size:20px">${usd(tot.anthropic)}</b></div>
@@ -159,7 +167,7 @@ function costSection(d) {
   ${d.neonKey ? "" : `<p class="bad">Neon usage needs NEON_API_KEY on the sireneum site.</p>`}
   <table><tr><th>Code</th><th>Runs</th><th>Anthropic</th><th>Netlify setup</th><th>Netlify running (est.)</th><th>Neon CU-hours</th><th>Total</th></tr>
   ${rows.map(([k, b]) => `<tr><td><b>${esc(k)}</b></td><td>${b.runs}${b.live ? ` <span class="muted">(${b.live} live)</span>` : ""}</td><td>${usd(b.anthropic)}</td><td>${num(b.setupCr)} cr</td><td>${num(b.appCr)} cr</td><td>${num(b.cuH, 2)}</td><td><b>${usd(b.usd)}</b></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Nothing tracked yet.</td></tr>`}</table>
-  <p class="muted" style="font-size:12px">Rates checked ${esc(R.checked)}. Anthropic and deploys are exact; Netlify running costs are estimated from each app's own counts; Neon is free (shown as use against the per-app free allowance, and what it would cost on the paid plan). Netlify credits at ${usd(R.netlify.usdPerCredit)} each. Tracking started 3 Dec 2026; earlier runs show $0.</p>`;
+  <p class="muted" style="font-size:12px">Rates checked ${esc(R.checked)}. Anthropic and deploys are exact; Netlify running costs are estimated from each app's own counts; Neon is free (shown as use against the per-app free allowance, and what it would cost on the paid plan). Netlify credits at ${usd(R.netlify.usdPerCredit)} each. Tracking started 3 Dec 2026; earlier runs show $0.</p></details>`;
 }
 
 function planTile(s) {
@@ -187,11 +195,11 @@ async function load() {
   $("out").innerHTML = `
   <h2>Beta codes</h2>
   <form id="codeform" class="row card">
-    <input name="code" placeholder="CODE" required style="text-transform:uppercase;width:150px">
+    <input name="code" placeholder="Auto code" style="text-transform:uppercase;width:150px" title="Leave blank for a new MP-xxxxx code">
     <input name="label" placeholder="Who it's for" style="flex:1;min-width:160px">
     <input name="maxUses" type="number" min="0" placeholder="Max uses (0 = any)" style="width:170px">
     <input name="expiresDays" type="number" min="0" placeholder="Expires in days" style="width:150px">
-    <button>Save code</button>
+    <button>New code</button>
   </form>
   <table style="margin-top:10px"><tr><th>Code</th><th>For</th><th>Used</th><th>Expires</th><th></th></tr>
   ${d.codes.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.label)}</td><td>${c.uses || 0}${c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>${c.expires ? when(c.expires) : "never"}</td>
@@ -201,15 +209,15 @@ async function load() {
   ${looksSection(d)}
   ${coversSection(d)}
 
-  <h2>Setup runs</h2>
+  <h2>Setup runs <label class="muted count" style="margin-left:auto"><input type="checkbox" id="showArchived" ${SHOW_ARCHIVED ? "checked" : ""}> show archived (${d.subs.filter((s) => s.archived).length})</label></h2>
   <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Cost</th><th>Their take</th><th></th></tr>
-  ${d.subs.map((s) => {
+  ${d.subs.filter((s) => SHOW_ARCHIVED || !s.archived).sort((a, b) => (b.num || 0) - (a.num || 0)).map((s) => {
     const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
     const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} ${mins(v)}`).join(", ");
     const art = (n, k) => `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}`;
-    return `<tr>
-      <td><b>${esc(s.name || "(no name yet)")}</b><br><span class="muted">${esc(s.owner || "")}<br>code ${esc(s.code)} · ${when(s.created)}</span></td>
-      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.status === "draft" ? `<br><span class="muted">at: ${esc(s.lastStep || "start")}</span>` : ""}
+    return `<tr class="${s.archived ? "archived" : ""}">
+      <td><span class="muted">Run #${String(s.num || "?").padStart(3, "0")}</span><br><b>${esc(s.name || "(no name yet)")}</b><br><span class="muted">${esc(s.owner || "")}<br>code ${esc(s.code)} · ${when(s.created)}</span></td>
+      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.archived ? ` <span class="pill draft">archived</span>` : ""}${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.status === "draft" ? `<br><span class="muted">at: ${esc(s.lastStep || "start")}</span>` : ""}
         ${s.site?.url ? `<br><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a>` : ""}${s.site?.error ? `<br><span class="bad">${esc(s.site.error)}</span>` : ""}</td>
       <td>${mins(total)} active<br><span class="muted">slowest: ${esc(slow || "–")}</span></td>
       <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : "–")}</div></td>
@@ -219,6 +227,8 @@ async function load() {
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
         ${s.status === "launching" ? `<button class="quiet" data-relaunch="${s.id}" style="margin-top:6px" title="If the launch never reported back">Launch again</button>` : ""}
         ${s.status !== "draft" ? `<button class="quiet" data-copy="${s.id}" data-name="${esc(s.name || "")}" style="margin-top:6px" title="Same answers and pictures, drawn again from scratch">Copy as new test</button>` : ""}
+        ${s.site?.betaSite && (s.status === "live" || s.site?.url) ? `<button class="quiet ${s.site?.paused ? "" : "danger"}" data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" style="margin-top:6px" title="Stops the app for everyone within about a minute; data is kept">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : ""}
+        <button class="quiet" data-archive="${s.id}" data-on="${s.archived ? 0 : 1}" style="margin-top:6px" title="${s.status === "launching" ? "Also stops the launch" : "Hide from this list"}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>
         <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="7" class="muted">No runs yet.</td></tr>`}</table>
@@ -237,6 +247,7 @@ async function load() {
   <h2>Errors</h2>
   <table><tr><th>When</th><th>App</th><th>Error</th><th>Where</th></tr>
   ${d.inbox.error.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.app)}</td><td>${esc(e.message)}</td><td class="muted">${esc(e.page)} ${esc(e.where)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">None.</td></tr>`}</table>`;
+  restoreSects();
 }
 $("keyform").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("mp_admin", $("key").value.trim()); load(); });
 document.addEventListener("submit", async (e) => {
@@ -260,8 +271,14 @@ document.addEventListener("submit", async (e) => {
   if (e.target.id !== "codeform") return;
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  try { await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); load(); } catch (err) { alert(err.message); }
+  try { const r = await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); await load(); if (r.code) navigator.clipboard?.writeText(r.code).catch(() => {}); } catch (err) { alert(err.message); }
 });
+let SHOW_ARCHIVED = false;
+// Collapsible sections remember open/closed (by their heading) across refreshes.
+const sectKey = (d) => "mp_sect_" + (d.querySelector("summary h2")?.firstChild?.textContent || "").trim();
+document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("sect")) sessionStorage.setItem(sectKey(e.target), e.target.open ? "1" : "0"); }, true);
+function restoreSects() { for (const d of document.querySelectorAll("details.sect")) { const v = sessionStorage.getItem(sectKey(d)); if (v) d.open = v === "1"; } }
+document.addEventListener("change", (e) => { if (e.target.id === "showArchived") { SHOW_ARCHIVED = e.target.checked; load(); } });
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
@@ -310,6 +327,18 @@ document.addEventListener("click", async (e) => {
     dr.disabled = true;
     try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
     catch (err) { alert(err.message); dr.disabled = false; }
+  }
+  const pz = e.target.closest("[data-pause]");
+  if (pz) {
+    const on = pz.dataset.on === "1";
+    if (on && !confirm("Pause this app? Everyone sees a 'paused' notice within about a minute. Nothing is deleted; Resume turns it back on.")) return;
+    try { await api(`admin/pause/${pz.dataset.pause}`, { method: "POST", body: JSON.stringify({ on }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const arc = e.target.closest("[data-archive]");
+  if (arc) {
+    try { await api(`admin/archive/${arc.dataset.archive}`, { method: "POST", body: JSON.stringify({ on: arc.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); }
+    return;
   }
   const cpy = e.target.closest("[data-copy]");
   if (cpy) {
