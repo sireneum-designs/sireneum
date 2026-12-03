@@ -6,7 +6,8 @@
    15 minutes; a plan takes under a minute and a drawing 1–3. When every version has finished (or failed), Sireneum
    gets one email with the review & launch link. Any failure emails Sireneum right away. */
 import { getStore } from "@netlify/blobs"
-import { planVersions, drawVersion } from "../makeplans/draw.mts"
+import { planVersions, drawVersion, type Usage } from "../makeplans/draw.mts"
+import { recordCost, type CostEntry } from "../makeplans/cost.mts"
 import { notifySireneum } from "../makeplans/mail.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
 
@@ -29,6 +30,17 @@ export default async (req: Request) => {
   const body = await req.json().catch(() => ({}))
   const { id, n, job, mode } = body
   if (typeof id !== "string" || !/^[a-z0-9]{10,40}$/.test(id)) return
+  // Cost ledger for this job: tokens, this function's run time, emails sent.
+  const t0 = Date.now(), usage: Usage[] = [], extra: CostEntry[] = []
+  const mailed = (note: string) => extra.push({ kind: "email", count: 1, note, at: new Date().toISOString() })
+  try { await job_(); } finally {
+    await recordCost(id, [
+      ...usage.map(u => ({ kind: "anthropic" as const, ...u })),
+      { kind: "compute", fn: mode === "plan" ? "plan" : `draw v${n}`, ms: Date.now() - t0, at: new Date().toISOString() },
+      ...extra,
+    ])
+  }
+  async function job_() {
   const key = `subs/${id}.json`
   const load = async () => (await store().get(key, { type: "json" })) as any
   const save = async (s: any) => { s.updated = new Date().toISOString(); await store().setJSON(key, s) }
@@ -52,7 +64,7 @@ export default async (req: Request) => {
     if (!s || s.planJob !== job || s.planStatus !== "queued") return
     s.planStatus = "planning"; s.planJob = null; await save(s)
     try {
-      const plan = await planVersions(s.answers || {}, { pictures: await pics(s), needColors: s.answers?.theme?.palette === "madlibs" })
+      const plan = await planVersions(s.answers || {}, { pictures: await pics(s), needColors: s.answers?.theme?.palette === "madlibs", usage })
       const now = await load()
       now.plan = plan; now.planStatus = "done"
       now.versions = now.versions || []
@@ -67,7 +79,7 @@ export default async (req: Request) => {
     } catch (e) {
       const error = String((e as Error)?.message || e).slice(0, 300)
       const now = await load(); now.planStatus = "failed"; now.planError = error; await save(now)
-      await notifySireneum(`Planning failed: ${s.answers?.name || "(unnamed)"}`,
+      mailed("planning failed"); await notifySireneum(`Planning failed: ${s.answers?.name || "(unnamed)"}`,
         `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
     }
     return
@@ -86,7 +98,7 @@ export default async (req: Request) => {
     if (!direction) throw new Error("no plan for this version")
     const inspiration = (i: number) => (s.plan?.pictures || []).find((p: any) => p.index === i)?.kind === "inspiration"
     const out = await drawVersion(s.answers || {}, {
-      direction, colors: colorsFor(s), pictures: await pics(s, inspiration), cast: s.plan?.cast,
+      direction, colors: colorsFor(s), pictures: await pics(s, inspiration), cast: s.plan?.cast, usage,
       onStage: async (stage) => { await set({ status: stage }) },
     })
     for (const k of ["scene", "badge", "sticker"] as const) {
@@ -97,7 +109,7 @@ export default async (req: Request) => {
   } catch (e) {
     const error = String((e as Error)?.message || e).slice(0, 300)
     await set({ status: "failed", error })
-    await notifySireneum(`Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
+    mailed("drawing failed"); await notifySireneum(`Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
       `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
   }
   // When the last one finishes: one email with the review & launch link.
@@ -105,10 +117,11 @@ export default async (req: Request) => {
   if (now.status === "submitted" && !now.readyNotified && now.versions.every(finished)) {
     now.readyNotified = true; await save(now)
     const done = now.versions.filter((x: any) => x.status === "done")
-    await notifySireneum(`Ready to review: ${now.answers?.name || "(unnamed)"} (${done.length} drawn)`, [
+    mailed("ready to review"); await notifySireneum(`Ready to review: ${now.answers?.name || "(unnamed)"} (${done.length} drawn)`, [
       `${now.answers?.owner?.name || "?"} <${now.answers?.owner?.email || "?"}> sent their questionnaire with code ${now.code}.`,
       `Drawings: ${done.map((x: any) => `v${x.n} "${x.title || x.concept}"`).join(", ") || "none"}${now.versions.some((x: any) => x.status === "failed") ? " (some failed: see the admin page)" : ""}.`,
       ``, `Review and launch: ${site(now)}/api/makeplans/approve?id=${id}&t=${now.approveToken}`,
     ].join("\n"))
+  }
   }
 }

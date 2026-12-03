@@ -18,6 +18,7 @@
      GITHUB_DISPATCH_TOKEN GitHub token allowed to start the launcher workflow; LAUNCH_REPO (default sireneum-designs/group-planner)
      RESEND_API_KEY        emails; MAKEPLANS_FROM = the From header; MAKEPLANS_NOTIFY = where new runs and feedback go
    ─────────────────────────────────────────────────────────── */
+import { recordCost, ledger, setupCost, appNetlify, neonProject, neonHistory, neonCost, RATES } from "../makeplans/cost.mts"
 import { getStore } from "@netlify/blobs"
 import type { Config } from "@netlify/functions"
 
@@ -58,7 +59,7 @@ export type Sub = {
   steps: Record<string, number>, lastStep: string,
   versions: Version[], chosen: number, survey?: { felt?: string, text?: string, at: string },
   timing?: { startedAt?: string, submittedAt?: string, activeMs?: number },
-  approveToken?: string, site?: { url?: string, netlify?: string, betaSite?: string, error?: string }, log: string[],
+  approveToken?: string, site?: { url?: string, netlify?: string, neon?: string, betaSite?: string, error?: string }, log: string[],
   origin?: string, plan?: any, planStatus?: string, planJob?: string | null, planError?: string, readyNotified?: boolean,
 }
 const getSub = (id: string) => store().get(`subs/${id}.json`, { type: "json" }) as Promise<Sub | null>
@@ -245,8 +246,15 @@ async function launchData(req: Request, id: string) {
 async function launched(req: Request, id: string, body: any) {
   const s = await getSub(id)
   if (!s) return err("Not found", 404)
+  const at = new Date().toISOString()
+  if (body.neon) s.site = { ...s.site, neon: String(body.neon) }
+  if (body.netlify) s.site = { ...s.site, netlify: String(body.netlify) }
+  await recordCost(id, [
+    ...(Number(body.deploys) > 0 ? [{ kind: "deploy" as const, count: Number(body.deploys), note: body.ok ? "launch" : "failed launch", at }] : []),
+    { kind: "email", count: body.ok ? 2 : 1, note: body.ok ? "app ready + notice" : "launch failed notice", at },
+  ])
   if (body.ok) {
-    s.status = "live"; s.site = { ...s.site, url: String(body.url || ""), netlify: String(body.netlify || "") }
+    s.status = "live"; s.site = { ...s.site, url: String(body.url || "") }
     s.log.push(`live at ${s.site.url}`)
     await putSub(s)
     const a = s.answers
@@ -304,7 +312,20 @@ async function overview() {
   const inbox: Record<string, unknown[]> = {}
   for (const k of ["feedback", "survey", "error", "event"]) inbox[k] = await listJSON(`inbox/${k}/`, 100)
   const usage = await listJSON("inbox/usage/", 300)
-  return json({ codes, subs, inbox, usage })
+  // Costs per run: setup from the ledger; ongoing from the app's own meter (latest weekly report) and Neon.
+  const latestUsage = new Map<string, any>()
+  for (const u of usage as any[]) if (!latestUsage.has(u.site) || String(u.day) > String(latestUsage.get(u.site).day)) latestUsage.set(u.site, u)
+  const raw = new Map((await listJSON("subs/", 500)).map((s: any) => [s.id, s]))
+  await Promise.all(subs.map(async (x: any) => {
+    const s: any = raw.get(x.id)
+    const setup = setupCost(await ledger(x.id))
+    const meter = latestUsage.get(s?.site?.betaSite)?.meter
+    let neon = null
+    if (s?.site?.neon) { await neonProject(s.site.neon); neon = neonCost(await neonHistory(s.site.neon)) }
+    const app = appNetlify(meter)
+    x.cost = { setup, app, neon, usd: setup.usd + (app?.usd || 0) + (neon?.usd || 0) }
+  }))
+  return json({ codes, subs, inbox, usage, rates: RATES, neonKey: Boolean(process.env.NEON_API_KEY) })
 }
 async function saveCode(body: any) {
   const code = String(body.code || "").trim().toUpperCase()

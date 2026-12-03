@@ -20,6 +20,7 @@
   button, .btn { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
   button.quiet { background: none; color: var(--ink); border: 1px solid var(--line); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cost { font-size: 12px; line-height: 1.5; min-width: 190px; }
   .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
   /* One tile per drawn version: number in the corner; a failed one opens its error */
   .vers { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -63,6 +64,48 @@ const api = async (path, opts = {}) => {
 // A drawn version: its badge (click for the full cover), or a stand-in for one that's still drawing or failed.
 const WARN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>`;
 // The planning step (sorting pictures, choosing 3 directions) shows as its own tile while it runs or if it failed.
+// ---------- costs ----------
+const usd = (n) => (n >= 1 ? `$${n.toFixed(2)}` : n > 0 ? `${(n * 100).toFixed(n < 0.1 ? 2 : 1)}¢` : "$0");
+const num = (n, d = 1) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
+function costCell(c) {
+  if (!c) return "–";
+  const st = c.setup, a = st.anthropic, n = st.netlify;
+  const rows = [
+    `<b>Setup ${usd(st.usd)}</b>`,
+    `Anthropic ${usd(a.usd)} <span class="muted">· ${a.calls} calls · ${num(a.tokensIn / 1000)}k in / ${num(a.tokensOut / 1000)}k out</span>`,
+    `Netlify ${num(n.credits)} cr <span class="muted">· ${n.deploys} deploy${n.deploys === 1 ? "" : "s"} · ${num(n.computeMs / 60000)} fn-min</span>`,
+    st.emails ? `<span class="muted">${st.emails} email${st.emails === 1 ? "" : "s"}</span>` : "",
+  ];
+  if (c.app || c.neon) rows.push(`<b>Running</b>`);
+  if (c.app) rows.push(`Netlify ~${num(c.app.credits)} cr <span class="muted">(est.) · ${num(c.app.requests, 0)} req · ${num(c.app.gb * 1000)} MB</span>`);
+  if (c.neon?.thisMonth) { const t = c.neon.thisMonth; rows.push(`Neon $0 <span class="muted">· ${num(t.cuHours, 2)} CU-h (${num(t.pctCompute)}% of free) · ${num(t.storageGb * 1000)} MB · ${num(t.transferGb * 1000)} MB out · ${usd(c.neon.launchEquivalentUsd)} on paid</span>`); }
+  return `<div class="cost">${rows.filter(Boolean).join("<br>")}</div>`;
+}
+function costSection(d) {
+  const runs = d.subs.filter((s) => s.cost);
+  const by = {};
+  for (const s of runs) {
+    const k = s.code || "(none)", b = (by[k] ||= { runs: 0, live: 0, anthropic: 0, setupCr: 0, appCr: 0, cuH: 0, usd: 0 });
+    b.runs++; if (s.status === "live") b.live++;
+    b.anthropic += s.cost.setup.anthropic.usd; b.setupCr += s.cost.setup.netlify.credits; b.appCr += s.cost.app?.credits || 0;
+    b.cuH += s.cost.neon?.total?.cuHours || 0; b.usd += s.cost.usd;
+  }
+  const rows = Object.entries(by).sort((x, y) => y[1].usd - x[1].usd);
+  const tot = rows.reduce((t, [, b]) => ({ anthropic: t.anthropic + b.anthropic, cr: t.cr + b.setupCr + b.appCr, usd: t.usd + b.usd }), { anthropic: 0, cr: 0, usd: 0 });
+  const R = d.rates;
+  return `<h2>Costs</h2>
+  <div class="row" style="gap:12px;margin-bottom:10px">
+    <div class="card"><span class="muted">All runs</span><br><b style="font-size:20px">${usd(tot.usd)}</b></div>
+    <div class="card"><span class="muted">Anthropic (covered up to $${R.anthropic.includedMonthlyUsd}/mo)</span><br><b style="font-size:20px">${usd(tot.anthropic)}</b></div>
+    <div class="card"><span class="muted">Netlify credits (${esc(R.netlify.plan)})</span><br><b style="font-size:20px">${num(tot.cr)}</b></div>
+    <div class="card"><span class="muted">Neon</span><br><b style="font-size:20px">$0</b> <span class="muted">${esc(R.neon.plan)}</span></div>
+  </div>
+  ${d.neonKey ? "" : `<p class="bad">Neon usage needs NEON_API_KEY on the sireneum site.</p>`}
+  <table><tr><th>Code</th><th>Runs</th><th>Anthropic</th><th>Netlify setup</th><th>Netlify running (est.)</th><th>Neon CU-hours</th><th>Total</th></tr>
+  ${rows.map(([k, b]) => `<tr><td><b>${esc(k)}</b></td><td>${b.runs}${b.live ? ` <span class="muted">(${b.live} live)</span>` : ""}</td><td>${usd(b.anthropic)}</td><td>${num(b.setupCr)} cr</td><td>${num(b.appCr)} cr</td><td>${num(b.cuH, 2)}</td><td><b>${usd(b.usd)}</b></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Nothing tracked yet.</td></tr>`}</table>
+  <p class="muted" style="font-size:12px">Rates checked ${esc(R.checked)}. Anthropic and deploys are exact; Netlify running costs are estimated from each app's own counts; Neon is free (shown as use against the per-app free allowance, and what it would cost on the paid plan). Netlify credits at ${usd(R.netlify.usdPerCredit)} each. Tracking started 3 Dec 2026; earlier runs show $0.</p>`;
+}
+
 function planTile(s) {
   if (s.planStatus === "failed") return `<button class="ver failed" type="button" data-err="${esc(s.planError || "No message saved.")}" data-v="plan" title="Show the error"><span class="n">P</span>${WARN}</button>`;
   if (s.planStatus === "queued" || s.planStatus === "planning") return `<span class="ver wait"><span class="n">P</span>planning…</span>`;
@@ -98,8 +141,10 @@ async function load() {
   ${d.codes.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.label)}</td><td>${c.uses || 0}${c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>${c.expires ? when(c.expires) : "never"}</td>
     <td><button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No codes yet.</td></tr>`}</table>
 
+  ${costSection(d)}
+
   <h2>Setup runs</h2>
-  <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Their take</th><th></th></tr>
+  <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Cost</th><th>Their take</th><th></th></tr>
   ${d.subs.map((s) => {
     const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
     const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} ${mins(v)}`).join(", ");
@@ -110,12 +155,13 @@ async function load() {
         ${s.site?.url ? `<br><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a>` : ""}${s.site?.error ? `<br><span class="bad">${esc(s.site.error)}</span>` : ""}</td>
       <td>${mins(total)} active<br><span class="muted">slowest: ${esc(slow || "–")}</span></td>
       <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : "–")}</div></td>
+      <td>${costCell(s.cost)}</td>
       <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
         <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
-  }).join("") || `<tr><td colspan="6" class="muted">No runs yet.</td></tr>`}</table>
+  }).join("") || `<tr><td colspan="7" class="muted">No runs yet.</td></tr>`}</table>
 
   <h2>Live apps: latest daily counts</h2>
   <div class="grid">${Object.values(latestUsage).map((u) => `<div class="card"><b>${esc(u.app)}</b> <span class="muted">${esc(u.day)}</span>

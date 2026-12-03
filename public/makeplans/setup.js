@@ -15,7 +15,7 @@ const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix"
 
 const A = {
   name: "", emblem: "leaf", size: "6-10",
-  types: ["trip", "dinner", "holiday"],
+  types: Object.keys(EVENT_TYPES), // every plan type, in every app (the "what you'll plan" screen is gone)
   tripSteps: ["lodging", "rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
   theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
@@ -32,11 +32,11 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["code", "who", "what", "feel", "trip", "look", "web", "first", "you", "review", "survey", "sent"];
+const STEPS = ["code", "who", "feel", "trip", "look", "web", "first", "you", "review", "survey", "sent"];
 const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
-const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
+const visible = () => STEPS;
 
 // ---------- building the tiles ----------
 const tile = (key, ico, label, small, on) =>
@@ -45,7 +45,6 @@ const swatch = (c) => `<span class="chips3"><span style="background:${c.accent}"
 function draw() {
   $("emojis").innerHTML = EMBLEMS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emblem === e}" aria-label="${e}">${ic(e, 36)}</button>`).join("");
   $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
-  $("types").innerHTML = Object.entries(EVENT_TYPES).map(([k, t]) => tile(k, k, t.label, "", A.types.includes(k))).join("");
   $("steps").innerHTML = Object.entries(TRIP_STEPS).filter(([k]) => k !== "who")
     .map(([k, s]) => tile(k, k, s.label, "", A.tripSteps.includes(k))).join("");
   $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
@@ -102,7 +101,6 @@ const shownPalette = () => (A.theme.palette === "madlibs" ? customPalette(GRAYS)
 const handlers = {
   emojis: (k) => { A.emblem = k; },
   size: (k) => { A.size = k; },
-  types: (k) => { A.types = A.types.includes(k) ? A.types.filter((x) => x !== k) : [...A.types, k]; },
   steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
   extras: (k) => { A.features[k] = !A.features[k]; },
   palettes: (k) => { A.theme.palette = k; },
@@ -296,7 +294,6 @@ const need = {
     return "";
   },
   who: () => (A.name ? "" : "Give your group a name."),
-  what: () => (A.types.length ? "" : "Pick at least one."),
   // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
   look: () => {
     if (A.theme.palette === "madlibs") { const fill = surpriseWords(); setMadlibs(A.madlibs.map((w, i) => w || fill[i])); }
@@ -320,12 +317,10 @@ function show() {
   scrollTo(0, 0);
 }
 function summary() {
-  const t = A.types.map((k) => ic(k, 22)).join(" ");
   const rows = [
     [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
-    ["calendar", `<span class="inl">${t}</span>`],
     ...(A.feel.some(Boolean) || A.pictures ? [["sun", [A.feel.filter(Boolean).map(esc).join(" · "), A.pictures && `${A.pictures} picture${A.pictures > 1 ? "s" : ""}`].filter(Boolean).join(" · ")]] : []),
-    ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
+    ["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"],
     ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
@@ -381,6 +376,7 @@ async function resumeRun() {
   if (!a.name && !d.lastStep) return;
   const merge = (to, from) => { for (const [k, v] of Object.entries(from || {})) to[k] = v && typeof v === "object" && !Array.isArray(v) && to[k] && typeof to[k] === "object" ? merge({ ...to[k] }, v) : v; return to; };
   merge(A, a);
+  A.types = Object.keys(EVENT_TYPES);
   const val = (id, v) => { if ($(id) && v != null) $(id).value = v; };
   val("name", A.name); val("lookNote", A.lookNote);
   [0, 1, 2].forEach((i) => { val(`ml-${i}`, A.feel[i]); val(`mc-${i}`, A.madlibs[i]); });
@@ -400,7 +396,7 @@ async function resumeRun() {
   picSig = PICS.map((b) => (b ? b.size : 0)).join(",");
   $("agree").checked = true;
   drawPeople(); draw(); preview();
-  const list = visible(), i = list.indexOf(d.lastStep === "draw" ? "review" : d.lastStep);
+  const list = visible(), i = list.indexOf({ draw: "review", what: "feel" }[d.lastStep] || d.lastStep);
   at = i > 0 ? i : list.indexOf("who");
   show();
   const note = document.createElement("p");
