@@ -85,6 +85,7 @@ async function load() {
       <td class="thumbs">${(s.versions || []).map((v) => v.status === "done" ? `<a href="${art(v.n, "scene")}" target="_blank" title="${esc(v.concept)}"><img src="${art(v.n, "badge")}" alt="v${v.n}" style="${v.n === s.chosen ? "outline:2px solid #1F5E3A" : ""}"></a>` : `<span class="pill ${v.status === "failed" ? "failed" : ""}">v${v.n} ${esc(v.status)}</span>${v.error ? `<br><span class="bad" style="font-size:12px">${esc(v.error)}</span>` : ""}`).join(" ") || "–"}</td>
       <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
+        ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="6" class="muted">No runs yet.</td></tr>`}</table>
 
@@ -113,6 +114,12 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+  const dr = e.target.closest("[data-draw]");
+  if (dr) {
+    dr.disabled = true;
+    try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
+    catch (err) { alert(err.message); dr.disabled = false; }
+  }
 });
 load();
 </script>

@@ -261,6 +261,7 @@ function leave(next) {
   const ms = Date.now() - stepStart;
   TIMES[stepKey] = (TIMES[stepKey] || 0) + ms;
   if (RUN && stepKey !== "sent") post("progress", { step: stepKey, ms, next, answers: { ...A, invitees: goodInvitees() } }).catch(() => {});
+  if (RUN && stepKey === "feel") uploadPics().catch(() => {}); // so a reload later doesn't lose them
 }
 $("terms").innerHTML = TERMS_HTML;
 $("beta-note").innerHTML = BETA_NOTE_HTML;
@@ -304,7 +305,7 @@ function drawVers() {
       <span class="pair2"><img src="${v.urls.badge}" alt="Emblem"><img src="${v.urls.sticker}" alt="Sticker"></span>
       <span class="meta"><span>Scale: <b>${esc(v.scale)}</b></span><span class="pick">${v.n === CHOSEN ? "✓ Chosen" : "Choose"}</span></span>
       ${v.colors && A.theme.palette === "madlibs" ? `<span class="meta"><span>Colors from your words</span>${swatch(v.colors)}</span>` : ""}</button>`;
-    if (v.status === "failed") return `<div class="ver bad">That version didn't come out. It doesn't count toward your 3.</div>`;
+    if (v.status === "failed") return `<div class="ver bad">That version didn't come out, and we've been told. Try again, or carry on and send it without a drawing: your answers are saved, and we'll draw yours before your app launches. It doesn't count toward your 3.</div>`;
     return `<div class="ver wait"><span class="pencil">${ic("pencil", 44)}</span><span>${WAIT[v.status] || "Drawing…"}</span><small>Usually a minute or two. You can keep going and come back.</small></div>`;
   }).join("") || `<div class="ver wait">Starting…</div>`;
   const busy = VERS.some((v) => ["queued", "drawing", "checking"].includes(v.status));
@@ -416,3 +417,47 @@ $("ico-done").innerHTML = ic("check", 72);
 $("ico-again").innerHTML = ic("shuffle", 20);
 draw();
 show();
+resumeRun();
+
+// ---------- picking up where you left off ----------
+// Answers are saved as you go (each Next). A reload, a closed tab or a failed drawing doesn't lose them:
+// on this device the run's id is remembered, so the questionnaire reopens on the screen you were on.
+async function resumeRun() {
+  if (!RUN) return;
+  const r = await fetch(`${API}/resume?id=${RUN.id}&t=${RUN.token}`).catch(() => null);
+  if (!r?.ok) return;
+  const d = await r.json();
+  if (d.status !== "draft") { store.del(); RUN = null; $("code").value = ""; return; }
+  const a = d.answers || {};
+  if (!a.name && !d.lastStep) return;
+  const merge = (to, from) => { for (const [k, v] of Object.entries(from || {})) to[k] = v && typeof v === "object" && !Array.isArray(v) && to[k] && typeof to[k] === "object" ? merge({ ...to[k] }, v) : v; return to; };
+  merge(A, a);
+  const val = (id, v) => { if ($(id) && v != null) $(id).value = v; };
+  val("name", A.name); val("lookNote", A.lookNote);
+  [0, 1, 2].forEach((i) => { val(`ml-${i}`, A.feel[i]); val(`mc-${i}`, A.madlibs[i]); });
+  val(A.domain.kind === "custom" ? "domainName" : "subName", A.domain.name);
+  val("evTitle", A.firstEvent.title); val("evStart", A.firstEvent.start); val("evEnd", A.firstEvent.end); val("evWhere", A.firstEvent.where);
+  for (const [box, ids, flag] of [["datesTbd", ["evStart", "evEnd"], "datesTbd"], ["whereTbd", ["evWhere"], "whereTbd"]]) {
+    $(box).checked = Boolean(A.firstEvent[flag]); ids.forEach((id) => { $(id).disabled = $(box).checked; });
+  }
+  val("you", A.owner.name); val("email", A.owner.email); val("admins", A.admins); val("notes", A.notes);
+  if (!A.invitees?.length) A.invitees = [{ name: "", email: "" }];
+  // Their pictures are on the server; bring them back so nothing is re-sent or lost.
+  for (let i = 0; i < (d.pictures || 0); i++) {
+    const p = await fetch(`${API}/picture?id=${RUN.id}&t=${RUN.token}&i=${i}`).catch(() => null);
+    if (p?.ok) PICS[i] = await p.blob();
+  }
+  [0, 1].forEach(drawPic);
+  picSig = PICS.map((b) => (b ? b.size : 0)).join(",");
+  $("agree").checked = true;
+  drawPeople(); draw(); preview();
+  const list = visible(), i = list.indexOf(d.lastStep);
+  at = i > 0 ? i : list.indexOf("who");
+  show();
+  await refresh();
+  const note = document.createElement("p");
+  note.className = "hint resumed";
+  note.innerHTML = `Welcome back. Your answers were saved. <button type="button" class="linkish" id="start-over">Start over</button>`;
+  document.querySelector(`[data-step="${list[at]}"] h2, [data-step="${list[at]}"] h1`)?.after(note);
+  $("start-over").addEventListener("click", () => { if (confirm("Clear your answers and start over?")) { store.del(); location.reload(); } });
+}

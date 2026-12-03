@@ -7,6 +7,18 @@ import { drawVersion } from "../makeplans/draw.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
 
 const store = () => getStore({ name: "makeplans", consistency: "strong" })
+const env = (k: string): string => (globalThis as any).Netlify?.env?.get(k) ?? process.env[k] ?? ""
+// A failed drawing emails Sireneum right away, so it can be looked at while the person carries on.
+async function alertFailure(s: any, n: number, error: string) {
+  const key = env("RESEND_API_KEY"), from = env("MAKEPLANS_FROM"), to = env("MAKEPLANS_NOTIFY")
+  if (!key || !from || !to) return
+  const site = env("URL") || "https://sireneum.com"
+  await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from, to: to.split(",").map((x: string) => x.trim()), subject: `Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
+      text: `${error}\n\nGroup: ${s.answers?.name || "?"} · ${s.answers?.owner?.email || "no email yet"} · code ${s.code} · run ${s.id}\nStatus: ${s.status} (they can keep going and send without a drawing).\n\nAdmin: ${site}/makeplans/admin/  (after fixing, use "Draw a version" on their run)` }),
+  }).catch(() => null)
+}
 const HEX = /^#[0-9a-f]{6}$/i
 
 function colorsFor(theme: any = {}) {
@@ -49,8 +61,13 @@ export default async (req: Request) => {
       await store().set(`art/${id}/v${n}/${k}.png`, new Uint8Array(out.png[k]).buffer as ArrayBuffer)
     }
     await save({ status: "done", concept: out.concept, scale: out.scale, colors: out.colors, cards: out.cards, doneAt: new Date().toISOString() })
+    // Drawn after they'd already sent it (an admin redraw): use it, unless they'd picked one already.
+    const after = await load()
+    if (after && after.status !== "draft" && !after.chosen) { after.chosen = n; await store().setJSON(key, after) }
   } catch (e) {
     console.error("draw failed", e)
-    await save({ status: "failed", error: String((e as Error)?.message || e).slice(0, 300) })
+    const error = String((e as Error)?.message || e).slice(0, 300)
+    await save({ status: "failed", error })
+    await alertFailure(s, n, error)
   }
 }

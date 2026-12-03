@@ -123,17 +123,23 @@ async function draw(req: Request, s: Sub, body: any) {
   if (s.versions.filter(v => v.status !== "failed").length >= MAX_VERSIONS || s.versions.length >= MAX_VERSIONS + 2) return err(`${MAX_VERSIONS} versions is the limit.`, 400)
   if (s.versions.some(v => ["queued", "drawing", "checking"].includes(v.status))) return err("Still drawing the last one.", 409)
   if (body.answers) s.answers = body.answers
+  const n = await kickDrawing(req, s)
+  return n ? json({ n }) : err("Couldn't start drawing. Try again.", 502)
+}
+// Queue one more version and start the background drawing function. Returns its number, or 0 if it couldn't start.
+async function kickDrawing(req: Request, s: Sub) {
   const v: Version = { n: s.versions.length + 1, status: "queued", job: rand(24), startedAt: new Date().toISOString() }
   s.versions.push(v)
   await putSub(s)
   const r = await fetch(`${origin(req)}/.netlify/functions/makeplans-draw-background`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, n: v.n, job: v.job }),
   }).catch(e => { console.error(e); return null })
-  if (!r || r.status >= 400) {
-    v.status = "failed"; v.error = "couldn't start"; await putSub(s)
-    return err("Couldn't start drawing. Try again.", 502)
-  }
-  return json({ n: v.n })
+  if (!r || r.status >= 400) { v.status = "failed"; v.error = "couldn't start the drawing function"; await putSub(s); return 0 }
+  return v.n
+}
+// Picking up a questionnaire where it stopped (same device: the browser keeps the run's id and token).
+async function resume(s: Sub) {
+  return json({ status: s.status, answers: s.answers, lastStep: s.lastStep, pictures: s.pictures })
 }
 const publicVersions = (s: Sub) => s.versions.map(v => ({
   n: v.n, status: v.status, concept: v.concept, scale: v.scale, colors: v.colors,
@@ -324,6 +330,15 @@ export default async (req: Request) => {
   try {
     if (m === "POST" && route === "start") return await start(await req.json())
     if (m === "GET" && route === "art") return await art(url, isAdmin(req))
+    if (m === "GET" && route === "picture") {
+      const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t")), i = Number(url.searchParams.get("i"))
+      const data = s && (i === 0 || i === 1) ? await store().get(`pics/${s.id}/${i}.jpg`, { type: "arrayBuffer" }) : null
+      return data ? new Response(data, { headers: { "content-type": "image/jpeg", "cache-control": "private, no-store" } }) : err("Not found", 404)
+    }
+    if (m === "GET" && route === "resume") {
+      const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t"))
+      return s ? await resume(s) : err("Not found", 404)
+    }
     if (m === "GET" && route === "draw") {
       const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t"))
       return s ? json({ versions: publicVersions(s), max: MAX_VERSIONS }) : err("Not found", 404)
@@ -354,6 +369,14 @@ export default async (req: Request) => {
       if (m === "POST" && route === "admin/codes") return await saveCode(await req.json())
       const del = route.match(/^admin\/codes\/([A-Z0-9-]+)$/)
       if (m === "DELETE" && del) { await store().delete(`codes/${del[1]}.json`); return json({ ok: true }) }
+      // Draw (another) version for a run that's already been sent, e.g. after a drawing failure was fixed.
+      const ad = route.match(/^admin\/draw\/([a-z0-9]+)$/)
+      if (m === "POST" && ad) {
+        const s = await getSub(ad[1]); if (!s) return err("Not found", 404)
+        if (s.versions.some(v => ["queued", "drawing", "checking"].includes(v.status))) return err("Still drawing one.", 409)
+        const n = await kickDrawing(req, s)
+        return n ? json({ n }) : err("Couldn't start drawing.", 502)
+      }
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
       if (m === "POST" && re) {
         const s = await getSub(re[1]); if (!s) return err("Not found", 404)
