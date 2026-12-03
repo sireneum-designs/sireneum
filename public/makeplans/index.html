@@ -146,6 +146,9 @@
   .felt button { min-height: 52px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--card); font: 500 15px Inter, sans-serif; color: var(--ink); cursor: pointer; }
   .felt button[aria-pressed="true"] { border-color: var(--ink); background: var(--go-soft); box-shadow: inset 0 0 0 1px var(--ink); }
   .sum .thumbs { display: flex; gap: 8px; align-items: center; } .sum .thumbs img { height: 54px; }
+  .pic-key{list-style:none;margin:2px 0 10px;padding:0;display:grid;gap:6px;font-size:13px;line-height:1.35}
+  .pic-key li{display:flex;gap:8px;align-items:flex-start}
+  .pic-key svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;opacity:.75;margin-top:1px}
 </style>
 </head>
 <body>
@@ -163,7 +166,7 @@
 
   <section data-step="who">
     <h2><span class="n">1</span>Your group</h2>
-    <p class="hint">Name it and pick a mark. We'll draw your group its own emblem later on.</p>
+    <p class="hint">Name it and pick a mark. We'll draw your group its own emblem after you send.</p>
     <label class="f">Group name<input id="name" maxlength="40" placeholder="The Rivera Family" autocomplete="off"></label>
     <div class="emojis" id="emojis" role="group" aria-label="Mark"></div>
     <p class="sub">How many people?</p>
@@ -185,7 +188,11 @@
       <label class="blank"><span>If our plans had a weather report, it would say…</span><textarea id="ml-2" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
     </div>
     <p class="sub">Inspiration (optional)</p>
-    <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood. Only use pictures you have the right to share.</p>
+    <p class="hint" style="margin-top:-4px">Up to 2 pictures. Only use pictures you have the right to share.</p>
+    <ul class="pic-key">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg><span><b>Photo of your group:</b> used as-is, just cropped and framed.</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.6L20 9.5l-4.4 3.8 1.4 5.9L12 16.1 7 19.2l1.4-5.9L4 9.5l5.8-.9z"/></svg><span><b>Art, memes, mood pictures:</b> inspiration only, not copied into your app.</span></li>
+    </ul>
     <div class="pics" id="pics">
       <label class="pic" data-i="0"><input type="file" accept="image/*" id="pic-0" hidden><span class="pic-in" id="pic-in-0"></span></label>
       <label class="pic" data-i="1"><input type="file" accept="image/*" id="pic-1" hidden><span class="pic-in" id="pic-in-1"></span></label>
@@ -269,14 +276,6 @@
     <label class="f">Anything else? (optional)<textarea id="notes" maxlength="1500"></textarea></label>
   </section>
 
-  <section data-step="draw">
-    <h2><span class="n">9</span>Your drawings</h2>
-    <p class="hint">We draw your group a cover, an emblem (your app icon) and a sticker from your answers. Up to 3 versions; tap the one you like. You can switch later in the app.</p>
-    <div class="vers" id="vers"></div>
-    <button type="button" class="again" id="again"><span id="ico-again"></span><span id="again-t">Draw another</span></button>
-    <p class="err" id="draw-err" role="alert"></p>
-  </section>
-
   <section data-step="review">
     <h2>All set?</h2>
     <p class="hint">Here's what we'll build.</p>
@@ -286,7 +285,7 @@
 
   <section data-step="survey">
     <h2>One last thing</h2>
-    <p class="hint">Sent! While we get it ready: how was this?</p>
+    <p class="hint">Sent! We'll email you when your app is ready. Meanwhile: how was this?</p>
     <p class="sub">How long did it feel like it took?</p>
     <div class="felt" id="felt"></div>
     <label class="f" style="margin-top:22px">Anything confusing, missing or great? (optional)<textarea id="fb" maxlength="4000"></textarea></label>
@@ -295,7 +294,7 @@
   <section data-step="sent" class="done">
     <div class="big" id="ico-done"></div>
     <h1>Got it!</h1>
-    <p class="hint">We'll email you a link to your planner soon. Thank you for testing it.</p>
+    <p class="hint">We'll email you when your app is ready. Thank you for testing it.</p>
   </section>
 </main>
 

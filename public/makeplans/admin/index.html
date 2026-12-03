@@ -21,6 +21,19 @@
   button.quiet { background: none; color: var(--ink); border: 1px solid var(--line); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+  /* One tile per drawn version: number in the corner; a failed one opens its error */
+  .vers { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ver { position: relative; width: 64px; height: 64px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: grid; place-items: center;
+    padding: 0; cursor: pointer; color: var(--muted); font: 600 11px/1.2 system-ui; text-align: center; text-decoration: none; }
+  .ver img { width: 56px; height: 56px; object-fit: contain; }
+  .ver .n { position: absolute; top: -7px; left: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--ink); color: #fff;
+    font: 700 11px/20px system-ui; }
+  .ver.chosen { outline: 2px solid var(--go); outline-offset: 1px; }
+  .ver.failed { background: #FBEDEA; border-color: #E7B8AE; color: var(--bad); }
+  .ver.failed .n { background: var(--bad); }
+  .ver.wait { background: #F7F4EC; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; max-width: 560px; width: calc(100% - 32px); padding: 18px; }
+  dialog textarea { width: 100%; min-height: 120px; font: 13px/1.45 ui-monospace, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
   .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #E8E4D8; }
   .pill.live { background: #D6EADB; } .pill.failed { background: #F4D9D2; } .pill.submitted { background: #F6E7C5; } .pill.launching { background: #DCE6F2; }
   .quote { white-space: pre-wrap; } .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
@@ -47,6 +60,20 @@ const api = async (path, opts = {}) => {
   if (!r.ok) throw Object.assign(new Error(d.error || r.status), { status: r.status });
   return d;
 };
+// A drawn version: its badge (click for the full cover), or a stand-in for one that's still drawing or failed.
+const WARN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>`;
+// The planning step (sorting pictures, choosing 3 directions) shows as its own tile while it runs or if it failed.
+function planTile(s) {
+  if (s.planStatus === "failed") return `<button class="ver failed" type="button" data-err="${esc(s.planError || "No message saved.")}" data-v="plan" title="Show the error"><span class="n">P</span>${WARN}</button>`;
+  if (s.planStatus === "queued" || s.planStatus === "planning") return `<span class="ver wait"><span class="n">P</span>planning…</span>`;
+  return "";
+}
+function verTile(s, v, art) {
+  const n = `<span class="n">${v.n}</span>`;
+  if (v.status === "done") return `<a class="ver${v.n === s.chosen ? " chosen" : ""}" href="${art(v.n, "scene")}" target="_blank" title="${esc([v.title, v.concept].filter(Boolean).join(": "))}">${n}<img src="${art(v.n, "badge")}" alt="Version ${v.n}"></a>`;
+  if (v.status === "failed") return `<button class="ver failed" type="button" data-err="${esc(v.error || "No message saved.")}" data-v="${v.n}" title="Show the error">${n}${WARN}</button>`;
+  return `<span class="ver wait">${n}${esc(v.status)}…</span>`;
+}
 const mins = (ms) => (ms ? `${Math.round(ms / 60000)} min` : "–");
 const when = (t) => (t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
 
@@ -82,7 +109,7 @@ async function load() {
       <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.status === "draft" ? `<br><span class="muted">at: ${esc(s.lastStep || "start")}</span>` : ""}
         ${s.site?.url ? `<br><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a>` : ""}${s.site?.error ? `<br><span class="bad">${esc(s.site.error)}</span>` : ""}</td>
       <td>${mins(total)} active<br><span class="muted">slowest: ${esc(slow || "–")}</span></td>
-      <td class="thumbs">${(s.versions || []).map((v) => v.status === "done" ? `<a href="${art(v.n, "scene")}" target="_blank" title="${esc(v.concept)}"><img src="${art(v.n, "badge")}" alt="v${v.n}" style="${v.n === s.chosen ? "outline:2px solid #1F5E3A" : ""}"></a>` : `<span class="pill ${v.status === "failed" ? "failed" : ""}">v${v.n} ${esc(v.status)}</span>${v.error ? `<br><span class="bad" style="font-size:12px">${esc(v.error)}</span>` : ""}`).join(" ") || "–"}</td>
+      <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : "–")}</div></td>
       <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
@@ -115,6 +142,18 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+  const er = e.target.closest("[data-err]");
+  if (er) {
+    let d = document.getElementById("errbox");
+    if (!d) { d = document.createElement("dialog"); d.id = "errbox"; document.body.append(d); }
+    d.innerHTML = `<h3 style="margin:0 0 8px">${er.dataset.v === "plan" ? "Planning" : `Version ${er.dataset.v}`} failed</h3><textarea readonly></textarea>
+      <div class="row" style="margin-top:10px"><button type="button" id="errcopy">Copy</button><button type="button" class="quiet" id="errclose">Close</button></div>`;
+    d.querySelector("textarea").value = er.dataset.err;
+    d.querySelector("#errcopy").onclick = async () => { await navigator.clipboard.writeText(er.dataset.err).catch(() => {}); d.querySelector("#errcopy").textContent = "Copied"; };
+    d.querySelector("#errclose").onclick = () => d.close();
+    d.showModal(); d.querySelector("textarea").select();
+    return;
+  }
   const ex = e.target.closest("[data-export]");
   if (ex) {
     ex.disabled = true;

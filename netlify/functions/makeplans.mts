@@ -50,7 +50,7 @@ async function sha(text: string) {
 const isAdmin = (req: Request) => { const k = env("MAKEPLANS_ADMIN_KEY"); return k.length >= 12 && safeEqual(req.headers.get("x-admin-key") || "", k) }
 const isLauncher = (req: Request) => { const k = env("LAUNCH_SECRET"); return k.length >= 16 && safeEqual(req.headers.get("x-launch-secret") || "", k) }
 
-export type Version = { n: number, status: string, job?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
+export type Version = { n: number, status: string, job?: string | null, direction?: number, title?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
 export type Sub = {
   id: string, token: string, code: string, created: string, updated: string,
   status: "draft" | "submitted" | "launching" | "live" | "failed",
@@ -59,6 +59,7 @@ export type Sub = {
   versions: Version[], chosen: number, survey?: { felt?: string, text?: string, at: string },
   timing?: { startedAt?: string, submittedAt?: string, activeMs?: number },
   approveToken?: string, site?: { url?: string, netlify?: string, betaSite?: string, error?: string }, log: string[],
+  origin?: string, plan?: any, planStatus?: string, planJob?: string | null, planError?: string, readyNotified?: boolean,
 }
 const getSub = (id: string) => store().get(`subs/${id}.json`, { type: "json" }) as Promise<Sub | null>
 const putSub = (s: Sub) => { s.updated = new Date().toISOString(); return store().setJSON(`subs/${s.id}.json`, s) }
@@ -117,39 +118,39 @@ async function pictures(s: Sub, body: any) {
   await putSub(s)
   return json({ ok: true, pictures: n })
 }
-async function draw(req: Request, s: Sub, body: any) {
-  if (s.status !== "draft") return err("This setup was already sent.", 409)
-  // Failed tries don't count against the 3, but there's a hard cap so a broken drawing loop can't run up a bill.
-  if (s.versions.filter(v => v.status !== "failed").length >= MAX_VERSIONS || s.versions.length >= MAX_VERSIONS + 2) return err(`${MAX_VERSIONS} versions is the limit.`, 400)
-  if (s.versions.some(v => ["queued", "drawing", "checking"].includes(v.status))) return err("Still drawing the last one.", 409)
-  if (body.answers) s.answers = body.answers
-  const n = await kickDrawing(req, s)
-  return n ? json({ n }) : err("Couldn't start drawing. Try again.", 502)
-}
-// Queue one more version and start the background drawing function. Returns its number, or 0 if it couldn't start.
-async function kickDrawing(req: Request, s: Sub) {
-  const v: Version = { n: s.versions.length + 1, status: "queued", job: rand(24), startedAt: new Date().toISOString() }
-  s.versions.push(v)
-  await putSub(s)
+// Start a background job (the plan, or one drawing). Returns false if it couldn't start.
+async function kick(req: Request, payload: unknown) {
   const r = await fetch(`${origin(req)}/.netlify/functions/makeplans-draw-background`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, n: v.n, job: v.job }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
   }).catch(e => { console.error(e); return null })
-  if (!r || r.status >= 400) { v.status = "failed"; v.error = "couldn't start the drawing function"; await putSub(s); return 0 }
-  return v.n
+  return Boolean(r && r.status < 400)
+}
+async function startPlan(req: Request, s: Sub) {
+  s.origin = origin(req); s.planStatus = "queued"; s.planJob = rand(24); s.planError = undefined; s.readyNotified = false
+  await putSub(s)
+  if (await kick(req, { id: s.id, job: s.planJob, mode: "plan" })) return true
+  s.planStatus = "failed"; s.planError = "couldn't start the planning function"; await putSub(s)
+  return false
+}
+// One more drawing for a run that has a plan: retries the first failed direction, else the next one in turn.
+async function redraw(req: Request, s: Sub) {
+  const failed = s.versions.find(v => v.status === "failed" && v.direction != null && !s.versions.some(w => w.n > v.n && w.direction === v.direction && w.status !== "failed"))
+  const direction = failed?.direction ?? (s.versions.length % 3)
+  const v: Version = { n: s.versions.length + 1, status: "queued", direction, job: rand(24), startedAt: new Date().toISOString() }
+  s.versions.push(v); s.origin = origin(req); s.readyNotified = false
+  await putSub(s)
+  if (await kick(req, { id: s.id, n: v.n, job: v.job })) return v.n
+  v.status = "failed"; v.error = "couldn't start the drawing function"; await putSub(s)
+  return 0
 }
 // Picking up a questionnaire where it stopped (same device: the browser keeps the run's id and token).
 async function resume(s: Sub) {
   return json({ status: s.status, answers: s.answers, lastStep: s.lastStep, pictures: s.pictures })
 }
-const publicVersions = (s: Sub) => s.versions.map(v => ({
-  n: v.n, status: v.status, concept: v.concept, scale: v.scale, colors: v.colors,
-  error: v.error ? "Something went wrong drawing this one." : undefined,
-  urls: v.status === "done" ? Object.fromEntries(KINDS3.map(k => [k, `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${v.n}&k=${k}`])) : undefined,
-}))
 async function art(url: URL, admin: boolean) {
   const id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n")), k = url.searchParams.get("k") || ""
   const s = admin ? (ID.test(id) ? await getSub(id) : null) : await runFor(id, url.searchParams.get("t"))
-  if (!s || !KINDS3.includes(k) || !(n >= 1 && n <= MAX_VERSIONS + 2)) return err("Not found", 404)
+  if (!s || !KINDS3.includes(k) || !(n >= 1 && n <= 30)) return err("Not found", 404)
   const ext = url.searchParams.get("f") === "svg" ? "svg" : "png"
   const data = await store().get(`art/${s.id}/v${n}/${k}.${ext}`, { type: "arrayBuffer" })
   if (!data) return err("Not found", 404)
@@ -158,23 +159,15 @@ async function art(url: URL, admin: boolean) {
 async function submit(req: Request, s: Sub, body: any) {
   if (s.status !== "draft") return json({ ok: true, already: true })
   if (body.answers) s.answers = body.answers
-  const done = s.versions.filter(v => v.status === "done").map(v => v.n)
-  s.chosen = done.includes(Number(body.chosen)) ? Number(body.chosen) : (done[0] || 0)
   s.status = "submitted"
   s.timing = { ...s.timing, submittedAt: new Date().toISOString(), activeMs: Number(body.activeMs) || undefined }
   s.approveToken = rand(32)
-  s.log.push(`submitted, version ${s.chosen || "none"}`)
+  s.log.push("submitted; planning drawings")
   await putSub(s)
   const c = await store().get(`codes/${s.code}.json`, { type: "json" }) as any
   if (c) { c.uses = (c.uses || 0) + 1; await store().setJSON(`codes/${s.code}.json`, c) }
-  const a = s.answers
-  await notify(`New planner: ${a.name || "(unnamed)"} (${s.code})`, [
-    `${a.owner?.name || "?"} <${a.owner?.email || "?"}> finished the questionnaire with code ${s.code}.`,
-    `Group: ${a.name} · ${a.size} people · ${(a.types || []).join(", ")}`,
-    `Drawings: ${done.length} version(s), chose ${s.chosen || "none"}.`,
-    ``, `Look it over and launch: ${origin(req)}/api/makeplans/approve?id=${s.id}&t=${s.approveToken}`,
-    `Admin: ${origin(req)}/makeplans/admin/`,
-  ].join("\n"))
+  // The drawings happen now, in the background; Sireneum gets one email when they're ready to review.
+  if (!(await startPlan(req, s))) await notify(`Couldn't start drawings: ${s.answers.name || "(unnamed)"}`, `Run ${s.id}. Use "Draw a version" on the admin page: ${origin(req)}/makeplans/admin/`)
   return json({ ok: true })
 }
 async function survey(s: Sub, body: any) {
@@ -188,16 +181,17 @@ async function approvePage(url: URL) {
   const id = url.searchParams.get("id") || ""
   const s = ID.test(id) ? await getSub(id) : null
   if (!s || !s.approveToken || !safeEqual(url.searchParams.get("t") || "", s.approveToken)) return html("<p>That link doesn't work.</p>", 404)
-  const a = s.answers, v = s.chosen
+  const a = s.answers
   if (s.status !== "submitted" && s.status !== "failed") return html(`<h1>${esc(a.name)}</h1><p>Status: <b>${esc(s.status)}</b>${s.site?.url ? ` · <a href="${esc(s.site.url)}">${esc(s.site.url)}</a>` : ""}</p>`)
-  const img = (k: string, style = "") => v ? `<img style="${style}" src="/api/makeplans/art?id=${s.id}&t=${s.token}&n=${v}&k=${k}" alt="${k}">` : ""
-  const ver = s.versions.find(x => x.n === v)
+  const done = s.versions.filter(x => x.status === "done")
+  const img = (n: number, k: string, style = "") => `<img style="${style}" src="/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}" alt="${k}">`
   return html(`<h1>Launch ${esc(a.name)}?</h1>
     <p>${esc(a.owner?.name)} · ${esc(a.owner?.email)} · ${esc(a.size)} people · ${esc((a.types || []).join(", "))}</p>
-    <p class="muted">Code ${esc(s.code)} · version ${v || "none"}${ver?.scale ? ` · Scale: ${esc(ver.scale)}` : ""}${s.status === "failed" ? ` · last launch failed: ${esc(s.site?.error)}` : ""}</p>
-    ${img("scene")}<p>${img("badge", "width:45%")} ${img("sticker", "width:45%")}</p>
+    <p class="muted">Code ${esc(s.code)} · ${done.length} drawn version${done.length === 1 ? "" : "s"}; the organizer picks one the first time they open the app${s.status === "failed" ? ` · last launch failed: ${esc(s.site?.error)}` : ""}${s.planStatus && s.planStatus !== "done" ? ` · drawings: ${esc(s.planStatus)}` : ""}</p>
+    ${done.map(x => `<h3 style="margin:22px 0 6px">${x.n}. ${esc(x.title || "")}</h3><p class="muted" style="margin:0 0 8px">${esc(x.concept || "")} · Scale: ${esc(x.scale || "")}</p>
+      ${img(x.n, "scene")}<p>${img(x.n, "badge", "width:45%")} ${img(x.n, "sticker", "width:45%")}</p>`).join("")}
     <form method="post" action="/api/makeplans/approve"><input type="hidden" name="id" value="${s.id}"><input type="hidden" name="t" value="${esc(s.approveToken)}">
-    <button>Approve &amp; launch</button></form>
+    <button${done.length ? "" : " disabled"}>Approve &amp; launch</button></form>
     <p class="muted">Launching creates their Netlify site, sets it up and emails the owner the link. Takes a few minutes.</p>`)
 }
 async function dispatch(id: string): Promise<{ ok: boolean, error?: string }> {
@@ -234,7 +228,7 @@ async function launchData(req: Request, id: string) {
   for (const v of s.versions.filter(x => x.status === "done")) {
     const files: Record<string, string | null> = {}
     for (const k of KINDS3) { files[`${k}.svg`] = await b64(`art/${s.id}/v${v.n}/${k}.svg`); files[`${k}.png`] = await b64(`art/${s.id}/v${v.n}/${k}.png`) }
-    versions.push({ n: v.n, scale: v.scale, colors: v.colors, files })
+    versions.push({ n: v.n, title: v.title, scale: v.scale, colors: v.colors, files })
   }
   const pics = []
   for (let i = 0; i < s.pictures; i++) pics.push(await b64(`pics/${s.id}/${i}.jpg`))
@@ -245,6 +239,7 @@ async function launchData(req: Request, id: string) {
   await store().setJSON(`sites/${site}.json`, { ...(rec || { created: new Date().toISOString() }), site, subId: s.id, name: s.answers.name, keyHash: await sha(key) })
   if (!s.site?.betaSite) { s.site = { ...s.site, betaSite: site }; await putSub(s) }
   return json({ id: s.id, answers: s.answers, chosen: s.chosen, versions, pictures: pics,
+    plan: { pictures: s.plan?.pictures || [], colors: s.plan?.colors || null },
     beta: { collector: `${origin(req)}/api/makeplans/beta`, site, key } })
 }
 async function launched(req: Request, id: string, body: any) {
@@ -302,8 +297,8 @@ async function overview() {
   const codes = await listJSON("codes/")
   const subs = (await listJSON("subs/", 500)).map((s: any) => ({
     id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
-    lastStep: s.lastStep, steps: s.steps, pictures: s.pictures, versions: s.versions?.map((v: any) => ({ n: v.n, status: v.status, concept: v.concept, scale: v.scale, error: v.error })),
-    chosen: s.chosen, survey: s.survey, timing: s.timing, site: s.site, log: s.log,
+    lastStep: s.lastStep, steps: s.steps, pictures: s.pictures, versions: s.versions?.map((v: any) => ({ n: v.n, status: v.status, title: v.title, concept: v.concept, scale: v.scale, error: v.error })),
+    chosen: s.chosen, survey: s.survey, timing: s.timing, site: s.site, log: s.log, planStatus: s.planStatus, planError: s.planError,
     approve: ["submitted", "failed"].includes(s.status) ? `/api/makeplans/approve?id=${s.id}&t=${s.approveToken}` : null,
   }))
   const inbox: Record<string, unknown[]> = {}
@@ -339,17 +334,12 @@ export default async (req: Request) => {
       const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t"))
       return s ? await resume(s) : err("Not found", 404)
     }
-    if (m === "GET" && route === "draw") {
-      const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t"))
-      return s ? json({ versions: publicVersions(s), max: MAX_VERSIONS }) : err("Not found", 404)
-    }
-    if (m === "POST" && ["progress", "pictures", "draw", "submit", "survey"].includes(route)) {
+    if (m === "POST" && ["progress", "pictures", "submit", "survey"].includes(route)) {
       const body = await req.json()
       const s = await runFor(body.id, body.token)
       if (!s) return err("This setup has expired. Start again with your code.", 404)
       if (route === "progress") return await progress(s, body)
       if (route === "pictures") return await pictures(s, body)
-      if (route === "draw") return await draw(req, s, body)
       if (route === "submit") return await submit(req, s, body)
       return await survey(s, body)
     }
@@ -389,8 +379,10 @@ export default async (req: Request) => {
       const ad = route.match(/^admin\/draw\/([a-z0-9]+)$/)
       if (m === "POST" && ad) {
         const s = await getSub(ad[1]); if (!s) return err("Not found", 404)
-        if (s.versions.some(v => ["queued", "drawing", "checking"].includes(v.status))) return err("Still drawing one.", 409)
-        const n = await kickDrawing(req, s)
+        if (s.planStatus === "queued" || s.planStatus === "planning") return err("Still planning.", 409)
+        // No plan yet (or it failed): plan again, which draws 3. Otherwise draw one more from the plan.
+        if (s.planStatus !== "done") return (await startPlan(req, s)) ? json({ ok: true, planning: true }) : err("Couldn't start planning.", 502)
+        const n = await redraw(req, s)
         return n ? json({ n }) : err("Couldn't start drawing.", 502)
       }
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)

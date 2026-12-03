@@ -1,73 +1,114 @@
 /* ── makeplans-draw-background ──
-   Draws one version for a questionnaire run (netlify/makeplans/draw.mts) and stores it in Blobs.
-   Started by /api/makeplans/draw with a one-time job id; anything else is ignored. Background functions
-   may run up to 15 minutes; a version usually takes 1–3. */
+   Runs after a questionnaire is sent (netlify/makeplans/draw.mts):
+   • { id, job, mode: "plan" }  sort the pictures and plan 3 directions, then start one drawing job per direction;
+   • { id, n, job }             draw version n from its direction.
+   Each job carries a one-time id stored on the run; anything else is ignored. Background functions may run up to
+   15 minutes; a plan takes under a minute and a drawing 1–3. When every version has finished (or failed), Sireneum
+   gets one email with the review & launch link. Any failure emails Sireneum right away. */
 import { getStore } from "@netlify/blobs"
-import { drawVersion } from "../makeplans/draw.mts"
+import { planVersions, drawVersion } from "../makeplans/draw.mts"
+import { notifySireneum } from "../makeplans/mail.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
 
 const store = () => getStore({ name: "makeplans", consistency: "strong" })
-const env = (k: string): string => (globalThis as any).Netlify?.env?.get(k) ?? process.env[k] ?? ""
-// A failed drawing emails Sireneum right away, so it can be looked at while the person carries on.
-async function alertFailure(s: any, n: number, error: string) {
-  const key = env("RESEND_API_KEY"), from = env("MAKEPLANS_FROM"), to = env("MAKEPLANS_NOTIFY")
-  if (!key || !from || !to) return
-  const site = env("URL") || "https://sireneum.com"
-  await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ from, to: to.split(",").map((x: string) => x.trim()), subject: `Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
-      text: `${error}\n\nGroup: ${s.answers?.name || "?"} · ${s.answers?.owner?.email || "no email yet"} · code ${s.code} · run ${s.id}\nStatus: ${s.status} (they can keep going and send without a drawing).\n\nAdmin: ${site}/makeplans/admin/  (after fixing, use "Draw a version" on their run)` }),
-  }).catch(() => null)
-}
 const HEX = /^#[0-9a-f]{6}$/i
+const FALLBACK = { accent: "#3E5C4A", accent2: "#D9662B", bg: "#F6F2EA" }
+const rand = (n = 24) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("")
 
-function colorsFor(theme: any = {}) {
+// The group's colors: their custom ones, a standard palette, or (Mad Libs) the ones the plan picked.
+function colorsFor(s: any) {
+  const theme = s.answers?.theme || {}
   if (theme.palette === "custom" && theme.colors && [theme.colors.accent, theme.colors.accent2, theme.colors.bg].every((c: string) => HEX.test(c))) return theme.colors
-  if (theme.palette === "madlibs") return null
+  if (theme.palette === "madlibs") return s.plan?.colors || FALLBACK
   const p = (PALETTES as any)[theme.palette] || (PALETTES as any).sage
   return { accent: p.light.accent, accent2: p.light.accent2, bg: p.light.bg }
 }
+const finished = (v: any) => v.status === "done" || v.status === "failed"
 
 export default async (req: Request) => {
-  const { id, n, job } = await req.json().catch(() => ({}))
+  const body = await req.json().catch(() => ({}))
+  const { id, n, job, mode } = body
   if (typeof id !== "string" || !/^[a-z0-9]{10,40}$/.test(id)) return
   const key = `subs/${id}.json`
   const load = async () => (await store().get(key, { type: "json" })) as any
-  const save = async (patch: Record<string, unknown>) => {
-    const s = await load(); const v = s?.versions?.find((x: any) => x.n === n)
-    if (!v) return
-    Object.assign(v, patch); s.updated = new Date().toISOString()
-    await store().setJSON(key, s)
+  const save = async (s: any) => { s.updated = new Date().toISOString(); await store().setJSON(key, s) }
+  const site = (s: any) => s.origin || process.env.URL || "https://sireneum.com"
+  const pics = async (s: any, keep?: (i: number) => boolean) => {
+    const out: Uint8Array[] = []
+    for (let i = 0; i < (s.pictures || 0); i++) {
+      if (keep && !keep(i)) continue
+      const d = await store().get(`pics/${id}/${i}.jpg`, { type: "arrayBuffer" })
+      if (d) out.push(new Uint8Array(d))
+    }
+    return out
   }
+  const kick = (s: any, payload: unknown) => fetch(`${site(s)}/.netlify/functions/makeplans-draw-background`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  }).then(r => r.status < 400).catch(() => false)
+
+  // ---------- plan ----------
+  if (mode === "plan") {
+    const s = await load()
+    if (!s || s.planJob !== job || s.planStatus !== "queued") return
+    s.planStatus = "planning"; s.planJob = null; await save(s)
+    try {
+      const plan = await planVersions(s.answers || {}, { pictures: await pics(s), needColors: s.answers?.theme?.palette === "madlibs" })
+      const now = await load()
+      now.plan = plan; now.planStatus = "done"
+      now.versions = now.versions || []
+      const start = now.versions.length
+      const jobs = plan.directions.map((_, d) => ({ n: start + d + 1, status: "queued", direction: d, job: rand(), startedAt: new Date().toISOString() }))
+      now.versions.push(...jobs)
+      await save(now)
+      for (const v of jobs) if (!(await kick(now, { id, n: v.n, job: v.job }))) {
+        const s2 = await load(); const x = s2.versions.find((y: any) => y.n === v.n)
+        Object.assign(x, { status: "failed", error: "couldn't start the drawing function" }); await save(s2)
+      }
+    } catch (e) {
+      const error = String((e as Error)?.message || e).slice(0, 300)
+      const now = await load(); now.planStatus = "failed"; now.planError = error; await save(now)
+      await notifySireneum(`Planning failed: ${s.answers?.name || "(unnamed)"}`,
+        `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
+    }
+    return
+  }
+
+  // ---------- draw one version ----------
   const s = await load()
   const v = s?.versions?.find((x: any) => x.n === n)
   if (!v || v.job !== job || v.status !== "queued") return
-  await save({ status: "drawing", job: null })
+  const set = async (patch: Record<string, unknown>) => {
+    const now = await load(); Object.assign(now.versions.find((x: any) => x.n === n), patch); await save(now); return now
+  }
+  await set({ status: "drawing", job: null })
   try {
-    const pictures: Uint8Array[] = []
-    for (let i = 0; i < (s.pictures || 0); i++) {
-      const d = await store().get(`pics/${id}/${i}.jpg`, { type: "arrayBuffer" })
-      if (d) pictures.push(new Uint8Array(d))
-    }
-    const earlier = s.versions.filter((x: any) => x.n < n && x.concept).map((x: any) => x.concept)
-    // Madlibs groups: once a version picked colors, later versions keep them so the app stays one palette.
-    const firstColors = s.versions.find((x: any) => x.n < n && x.colors)?.colors
+    const direction = s.plan?.directions?.[v.direction ?? 0]
+    if (!direction) throw new Error("no plan for this version")
+    const inspiration = (i: number) => (s.plan?.pictures || []).find((p: any) => p.index === i)?.kind === "inspiration"
     const out = await drawVersion(s.answers || {}, {
-      colors: colorsFor(s.answers?.theme) || firstColors || null, pictures, earlier,
-      onStage: (stage) => save({ status: stage }),
+      direction, colors: colorsFor(s), pictures: await pics(s, inspiration), cast: s.plan?.cast,
+      onStage: async (stage) => { await set({ status: stage }) },
     })
     for (const k of ["scene", "badge", "sticker"] as const) {
       await store().set(`art/${id}/v${n}/${k}.svg`, out.svg[k])
       await store().set(`art/${id}/v${n}/${k}.png`, new Uint8Array(out.png[k]).buffer as ArrayBuffer)
     }
-    await save({ status: "done", concept: out.concept, scale: out.scale, colors: out.colors, cards: out.cards, doneAt: new Date().toISOString() })
-    // Drawn after they'd already sent it (an admin redraw): use it, unless they'd picked one already.
-    const after = await load()
-    if (after && after.status !== "draft" && !after.chosen) { after.chosen = n; await store().setJSON(key, after) }
+    await set({ status: "done", title: direction.title, concept: out.concept, scale: out.scale, colors: colorsFor(s), doneAt: new Date().toISOString() })
   } catch (e) {
-    console.error("draw failed", e)
     const error = String((e as Error)?.message || e).slice(0, 300)
-    await save({ status: "failed", error })
-    await alertFailure(s, n, error)
+    await set({ status: "failed", error })
+    await notifySireneum(`Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
+      `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
+  }
+  // When the last one finishes: one email with the review & launch link.
+  const now = await load()
+  if (now.status === "submitted" && !now.readyNotified && now.versions.every(finished)) {
+    now.readyNotified = true; await save(now)
+    const done = now.versions.filter((x: any) => x.status === "done")
+    await notifySireneum(`Ready to review: ${now.answers?.name || "(unnamed)"} (${done.length} drawn)`, [
+      `${now.answers?.owner?.name || "?"} <${now.answers?.owner?.email || "?"}> sent their questionnaire with code ${now.code}.`,
+      `Drawings: ${done.map((x: any) => `v${x.n} "${x.title || x.concept}"`).join(", ") || "none"}${now.versions.some((x: any) => x.status === "failed") ? " (some failed: see the admin page)" : ""}.`,
+      ``, `Review and launch: ${site(now)}/api/makeplans/approve?id=${id}&t=${now.approveToken}`,
+    ].join("\n"))
   }
 }

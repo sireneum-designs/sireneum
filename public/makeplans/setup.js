@@ -32,7 +32,7 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["code", "who", "what", "feel", "trip", "look", "web", "first", "you", "draw", "review", "survey", "sent"];
+const STEPS = ["code", "who", "what", "feel", "trip", "look", "web", "first", "you", "review", "survey", "sent"];
 const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
@@ -266,10 +266,8 @@ function leave(next) {
 $("terms").innerHTML = TERMS_HTML;
 $("beta-note").innerHTML = BETA_NOTE_HTML;
 
-// Drawings: up to 3 kept versions; tap to choose. Failed tries don't count.
-const MAX_TRIES = 3;
-let VERS = [], CHOSEN = 0, polling = null, picSig = "";
-const chosenVersion = () => VERS.find((v) => v.n === CHOSEN && v.status === "done");
+// Pictures go up when leaving the feel step and again on send. Drawing happens after sending, in the background.
+let picSig = "";
 const blobToB64 = (b) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
 async function uploadPics() {
   const sig = PICS.map((b) => (b ? b.size : 0)).join(",");
@@ -277,52 +275,6 @@ async function uploadPics() {
   await post("pictures", { pictures: await Promise.all(PICS.filter(Boolean).map(blobToB64)) });
   picSig = sig;
 }
-async function startVersion() {
-  $("draw-err").textContent = "";
-  try {
-    await uploadPics();
-    await post("draw", { answers: { ...A, invitees: goodInvitees() } });
-    await refresh();
-  } catch (e) { $("draw-err").textContent = e.message; }
-}
-async function refresh() {
-  if (!RUN) return;
-  const r = await fetch(`${API}/draw?id=${RUN.id}&t=${RUN.token}`).catch(() => null);
-  if (!r?.ok) return;
-  VERS = (await r.json()).versions;
-  if (!chosenVersion()) CHOSEN = VERS.filter((v) => v.status === "done").at(-1)?.n || 0;
-  drawVers();
-  const busy = VERS.some((v) => ["queued", "drawing", "checking"].includes(v.status));
-  if (busy && !polling) polling = setInterval(refresh, 4000);
-  if (!busy && polling) { clearInterval(polling); polling = null; }
-}
-const WAIT = { queued: "Sharpening pencils…", drawing: "Drawing…", checking: "Looking it over and fixing the details…" };
-function drawVers() {
-  const kept = VERS.filter((v) => v.status !== "failed");
-  $("vers").innerHTML = VERS.slice().reverse().map((v) => {
-    if (v.status === "done") return `<button type="button" class="ver" data-ver="${v.n}" aria-pressed="${v.n === CHOSEN}">
-      <img class="scene" src="${v.urls.scene}" alt="Cover drawing, version ${v.n}">
-      <span class="pair2"><img src="${v.urls.badge}" alt="Emblem"><img src="${v.urls.sticker}" alt="Sticker"></span>
-      <span class="meta"><span>Scale: <b>${esc(v.scale)}</b></span><span class="pick">${v.n === CHOSEN ? "✓ Chosen" : "Choose"}</span></span>
-      ${v.colors && A.theme.palette === "madlibs" ? `<span class="meta"><span>Colors from your words</span>${swatch(v.colors)}</span>` : ""}</button>`;
-    if (v.status === "failed") return `<div class="ver bad">That version didn't come out, and we've been told. Try again, or carry on and send it without a drawing: your answers are saved, and we'll draw yours before your app launches. It doesn't count toward your 3.</div>`;
-    return `<div class="ver wait"><span class="pencil">${ic("pencil", 44)}</span><span>${WAIT[v.status] || "Drawing…"}</span><small>Usually a minute or two. You can keep going and come back.</small></div>`;
-  }).join("") || `<div class="ver wait">Starting…</div>`;
-  const busy = VERS.some((v) => ["queued", "drawing", "checking"].includes(v.status));
-  $("again").disabled = busy || kept.length >= MAX_TRIES;
-  $("again-t").textContent = kept.length >= MAX_TRIES ? "That's all 3. Pick your favorite." : `Draw another (${kept.length} of ${MAX_TRIES})`;
-}
-async function enterDraw() {
-  if (!VERS.length) { drawVers(); await refresh(); if (!VERS.length) await startVersion(); }
-  else drawVers();
-}
-$("again").addEventListener("click", startVersion);
-$("vers").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-ver]");
-  if (!b) return;
-  CHOSEN = Number(b.dataset.ver);
-  drawVers();
-});
 // End survey: how long it felt (we also measure the real time).
 const FELTS = [["under-5", "Under 5 min"], ["5-10", "5–10 min"], ["10-20", "10–20 min"], ["20+", "Over 20 min"]];
 let FELT = "";
@@ -343,7 +295,6 @@ const need = {
     store.set(RUN);
     return "";
   },
-  draw: () => (VERS.some((v) => v.status === "done") || VERS.length >= MAX_TRIES || confirm("No drawing yet. Continue without one? We'll draw it before launch.") ? "" : "Wait for the drawing, or continue."),
   who: () => (A.name ? "" : "Give your group a name."),
   what: () => (A.types.length ? "" : "Pick at least one."),
   // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
@@ -363,7 +314,6 @@ function show() {
   $("next").hidden = key === "sent";
   $("next").textContent = { code: "Start", review: "Send it", survey: "Done" }[key] || "Next";
   if (key === "look") draw();
-  if (key === "draw") enterDraw();
   if (key === "review") summary();
   if (key === "survey") drawFelt();
   stepStart = Date.now(); stepKey = key;
@@ -381,7 +331,6 @@ function summary() {
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
     ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
-    ...(chosenVersion() ? [["palette", `<span class="thumbs"><img src="${chosenVersion().urls.badge}" alt=""><img src="${chosenVersion().urls.sticker}" alt=""> Version ${chosenVersion().n}</span>`]] : []),
   ];
   $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
 }
@@ -389,7 +338,8 @@ async function send() {
   $("err").textContent = "";
   A.theme.words = [...A.madlibs];
   const answers = { ...A, invitees: goodInvitees() };
-  await post("submit", { answers, chosen: CHOSEN, activeMs: Object.values(TIMES).reduce((x, y) => x + y, 0) + (Date.now() - stepStart) });
+  await uploadPics();
+  await post("submit", { answers, activeMs: Object.values(TIMES).reduce((x, y) => x + y, 0) + (Date.now() - stepStart) });
   store.del();
 }
 $("next").addEventListener("click", async () => {
@@ -414,7 +364,6 @@ $("ico-shuffle").innerHTML = ic("shuffle", 20);
 $("ico-surprise").innerHTML = ic("shuffle", 20);
 $("ico-plus").innerHTML = ic("plus", 18);
 $("ico-done").innerHTML = ic("check", 72);
-$("ico-again").innerHTML = ic("shuffle", 20);
 draw();
 show();
 resumeRun();
@@ -451,10 +400,9 @@ async function resumeRun() {
   picSig = PICS.map((b) => (b ? b.size : 0)).join(",");
   $("agree").checked = true;
   drawPeople(); draw(); preview();
-  const list = visible(), i = list.indexOf(d.lastStep);
+  const list = visible(), i = list.indexOf(d.lastStep === "draw" ? "review" : d.lastStep);
   at = i > 0 ? i : list.indexOf("who");
   show();
-  await refresh();
   const note = document.createElement("p");
   note.className = "hint resumed";
   note.innerHTML = `Welcome back. Your answers were saved. <button type="button" class="linkish" id="start-over">Start over</button>`;
