@@ -64,6 +64,62 @@ const api = async (path, opts = {}) => {
 // A drawn version: its badge (click for the full cover), or a stand-in for one that's still drawing or failed.
 const WARN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>`;
 // The planning step (sorting pictures, choosing 3 directions) shows as its own tile while it runs or if it failed.
+// ---------- looks & covers ----------
+let LOOKS_CACHE = [];
+function looksSection(d) {
+  LOOKS_CACHE = d.looks || [];
+  const st = d.lookStats || {};
+  const order = { proposed: 0, active: 1, retired: 2 };
+  const rows = LOOKS_CACHE.slice().sort((a, b) => order[a.status] - order[b.status] || ((st[b.key]?.picked || 0) - (st[a.key]?.picked || 0)));
+  return `<h2>Looks</h2>
+  <p class="muted" style="margin-top:-4px">Each setup gets 3 different active looks. Looks that organizers pick more often come up more; new ones get a few turns first. The planner may suggest new looks; they wait here as "proposed" until you approve them.</p>
+  <table><tr><th>Look</th><th>Status</th><th>Dealt</th><th>Picked</th><th>From</th><th></th></tr>
+  ${rows.map((l) => { const x = st[l.key] || { shown: 0, picked: 0 }; return `<tr>
+    <td><b>${esc(l.name)}</b><br><span class="muted quote" style="font-size:12px">${esc(l.style)}</span>${l.note ? `<br><span class="muted" style="font-size:12px">Why: ${esc(l.note)}</span>` : ""}</td>
+    <td><span class="pill ${l.status === "active" ? "live" : l.status === "proposed" ? "submitted" : "draft"}">${esc(l.status)}</span></td>
+    <td>${x.shown}</td><td>${x.picked}${x.shown >= 3 ? ` <span class="muted">(${Math.round((x.picked / x.shown) * 100)}%)</span>` : ""}</td>
+    <td class="muted" style="font-size:12px">${esc(l.source)}<br>${esc(l.added)}</td>
+    <td>${l.status !== "active" ? `<button class="quiet" data-look="${esc(l.key)}" data-to="active">${l.status === "proposed" ? "Approve" : "Bring back"}</button>` : ""}
+      ${l.status !== "retired" ? `<button class="quiet" data-look="${esc(l.key)}" data-to="retired">${l.status === "proposed" ? "Reject" : "Retire"}</button>` : ""}
+      <button class="quiet" data-lookedit="${esc(l.key)}">Edit</button></td></tr>`; }).join("")}</table>
+  <details class="card" style="margin-top:10px" id="lookbox"><summary><b>Add a look</b></summary>
+    <form id="lookform" class="stack" style="display:grid;gap:8px;margin-top:10px">
+      <input name="key" type="hidden">
+      <input name="name" placeholder="Name, e.g. Risograph zine" required>
+      <textarea name="style" rows="3" placeholder="The look: how shapes, lines, color and texture work" required></textarea>
+      <textarea name="badge" rows="2" placeholder="The badge (also the app icon, must read at 48px): shape and lettering" required></textarea>
+      <textarea name="sticker" rows="2" placeholder="The sticker: how the character or object is drawn" required></textarea>
+      <label class="row"><input type="checkbox" name="sketch"> Hand-drawn wobble</label>
+      <div class="row"><button>Save look</button></div>
+    </form></details>`;
+}
+function coversSection(d) {
+  const covers = d.covers || [];
+  return `<h2>Cover pictures</h2>
+  <p class="muted" style="margin-top:-4px">Used when a group uploads no photo of their own: the planner picks the one that suits them, shown as-is and washed in their colors. Only add pictures you have the rights to use.</p>
+  <div class="grid">${covers.map((c) => `<div class="card${c.active ? "" : " off"}">
+    <img src="/api/makeplans/cover?k=${encodeURIComponent(c.key)}" alt="" style="width:100%;aspect-ratio:4/3;object-fit:cover;object-position:${c.focus_x * 100}% ${c.focus_y * 100}%;border-radius:6px;filter:grayscale(${c.active ? 0 : 1})">
+    <p style="margin:8px 0 2px"><b>${esc(c.title)}</b> <span class="muted">· used ${c.used || 0}×</span></p>
+    <p class="muted" style="margin:0;font-size:12px">${esc(c.description)}${c.tags?.length ? `<br>${c.tags.map(esc).join(" · ")}` : ""}${c.rights ? `<br>Rights: ${esc(c.rights)}` : ""}</p>
+    <div class="row" style="margin-top:8px"><button class="quiet" data-cover="${esc(c.key)}" data-on="${c.active ? 0 : 1}">${c.active ? "Turn off" : "Turn on"}</button><button class="quiet" data-coverdel="${esc(c.key)}">Delete</button></div></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <form id="coverform" class="card" style="display:grid;gap:8px;margin-top:10px">
+    <b>Add a cover picture</b>
+    <input type="file" name="file" accept="image/*" required>
+    <input name="title" placeholder="Title, e.g. Canyon tree" required>
+    <input name="description" placeholder="What it shows and its mood (the planner reads this)">
+    <input name="tags" placeholder="Tags, comma separated: outdoors, desert, calm">
+    <input name="rights" placeholder="Rights: e.g. my own, licensed from…">
+    <div class="row"><label>Focus <input name="focus_x" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> across</label><label><input name="focus_y" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> down</label><button>Add picture</button></div>
+  </form>`;
+}
+// Shrink to a JPEG under ~1600px wide before upload.
+async function toJpeg(file) {
+  const img = await createImageBitmap(file);
+  const s = Math.min(1, 1600 / img.width), c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * s), height: Math.round(img.height * s) });
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.86);
+}
+
 // ---------- costs ----------
 const usd = (n) => (n >= 1 ? `$${n.toFixed(2)}` : n > 0 ? `${(n * 100).toFixed(n < 0.1 ? 2 : 1)}¢` : "$0");
 const num = (n, d = 1) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
@@ -142,6 +198,8 @@ async function load() {
     <td><button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No codes yet.</td></tr>`}</table>
 
   ${costSection(d)}
+  ${looksSection(d)}
+  ${coversSection(d)}
 
   <h2>Setup runs</h2>
   <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Cost</th><th>Their take</th><th></th></tr>
@@ -159,6 +217,7 @@ async function load() {
       <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
       <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
         ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
+        ${s.status === "launching" ? `<button class="quiet" data-relaunch="${s.id}" style="margin-top:6px" title="If the launch never reported back">Launch again</button>` : ""}
         <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
         <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="7" class="muted">No runs yet.</td></tr>`}</table>
@@ -180,6 +239,23 @@ async function load() {
 }
 $("keyform").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("mp_admin", $("key").value.trim()); load(); });
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "lookform") {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)); f.sketch = Boolean(f.sketch);
+    try { await api("admin/looks", { method: "POST", body: JSON.stringify(f) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  if (e.target.id === "coverform") {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector("button");
+    btn.disabled = true; btn.textContent = "Uploading…";
+    try {
+      const body = Object.fromEntries([...fd].filter(([k]) => k !== "file"));
+      body.image = await toJpeg(fd.get("file"));
+      await api("admin/covers", { method: "POST", body: JSON.stringify(body) }); load();
+    } catch (err) { alert(err.message); btn.disabled = false; btn.textContent = "Add picture"; }
+    return;
+  }
   if (e.target.id !== "codeform") return;
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
@@ -188,6 +264,24 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+  const lk = e.target.closest("[data-look]");
+  if (lk) {
+    const l = LOOKS_CACHE.find((x) => x.key === lk.dataset.look);
+    try { await api("admin/looks", { method: "POST", body: JSON.stringify({ ...l, status: lk.dataset.to }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const le = e.target.closest("[data-lookedit]");
+  if (le) {
+    const l = LOOKS_CACHE.find((x) => x.key === le.dataset.lookedit), f = document.getElementById("lookform");
+    for (const k of ["key", "name", "style", "badge", "sticker"]) f.elements[k].value = l[k] || "";
+    f.elements.sketch.checked = Boolean(l.sketch);
+    document.getElementById("lookbox").open = true; f.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const cv = e.target.closest("[data-cover]");
+  if (cv) { try { await api(`admin/covers/${cv.dataset.cover}`, { method: "PATCH", body: JSON.stringify({ active: cv.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); } return; }
+  const cd = e.target.closest("[data-coverdel]");
+  if (cd && confirm("Delete this picture from the library?")) { try { await api(`admin/covers/${cd.dataset.coverdel}`, { method: "DELETE" }); load(); } catch (err) { alert(err.message); } return; }
   const er = e.target.closest("[data-err]");
   if (er) {
     let d = document.getElementById("errbox");
@@ -215,6 +309,12 @@ document.addEventListener("click", async (e) => {
     dr.disabled = true;
     try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
     catch (err) { alert(err.message); dr.disabled = false; }
+  }
+  const rl = e.target.closest("[data-relaunch]");
+  if (rl && confirm("Start the launcher again for this run? (A deploy costs 15 Netlify credits.)")) {
+    rl.disabled = true;
+    try { await api(`admin/relaunch/${rl.dataset.relaunch}`, { method: "POST" }); rl.textContent = "Launching… (refresh in ~5 min)"; }
+    catch (err) { alert(err.message); rl.disabled = false; }
   }
 });
 load();

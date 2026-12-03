@@ -18,6 +18,7 @@
      GITHUB_DISPATCH_TOKEN GitHub token allowed to start the launcher workflow; LAUNCH_REPO (default sireneum-designs/group-planner)
      RESEND_API_KEY        emails; MAKEPLANS_FROM = the From header; MAKEPLANS_NOTIFY = where new runs and feedback go
    ─────────────────────────────────────────────────────────── */
+import { getLooks, getLookStats, countLook, upsertLook, getCovers, addCover, updateCover, deleteCover, coverFile } from "../makeplans/library.mts"
 import { recordCost, ledger, setupCost, appNetlify, neonProject, neonHistory, neonCost, RATES } from "../makeplans/cost.mts"
 import { getStore } from "@netlify/blobs"
 import type { Config } from "@netlify/functions"
@@ -51,7 +52,7 @@ async function sha(text: string) {
 const isAdmin = (req: Request) => { const k = env("MAKEPLANS_ADMIN_KEY"); return k.length >= 12 && safeEqual(req.headers.get("x-admin-key") || "", k) }
 const isLauncher = (req: Request) => { const k = env("LAUNCH_SECRET"); return k.length >= 16 && safeEqual(req.headers.get("x-launch-secret") || "", k) }
 
-export type Version = { n: number, status: string, job?: string | null, direction?: number, title?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
+export type Version = { n: number, status: string, job?: string | null, direction?: number, look?: string, title?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
 export type Sub = {
   id: string, token: string, code: string, created: string, updated: string,
   status: "draft" | "submitted" | "launching" | "live" | "failed",
@@ -137,7 +138,7 @@ async function startPlan(req: Request, s: Sub) {
 async function redraw(req: Request, s: Sub) {
   const failed = s.versions.find(v => v.status === "failed" && v.direction != null && !s.versions.some(w => w.n > v.n && w.direction === v.direction && w.status !== "failed"))
   const direction = failed?.direction ?? (s.versions.length % 3)
-  const v: Version = { n: s.versions.length + 1, status: "queued", direction, job: rand(24), startedAt: new Date().toISOString() }
+  const v: Version = { n: s.versions.length + 1, status: "queued", direction, look: (s as any).plan?.directions?.[direction]?.look, job: rand(24), startedAt: new Date().toISOString() }
   s.versions.push(v); s.origin = origin(req); s.readyNotified = false
   await putSub(s)
   if (await kick(req, { id: s.id, n: v.n, job: v.job })) return v.n
@@ -195,14 +196,14 @@ async function approvePage(url: URL) {
     <button${done.length ? "" : " disabled"}>Approve &amp; launch</button></form>
     <p class="muted">Launching creates their Netlify site, sets it up and emails the owner the link. Takes a few minutes.</p>`)
 }
-async function dispatch(id: string): Promise<{ ok: boolean, error?: string }> {
+async function dispatch(id: string, api: string): Promise<{ ok: boolean, error?: string }> {
   const token = env("GITHUB_DISPATCH_TOKEN"), repo = env("LAUNCH_REPO") || "sireneum-designs/group-planner"
   if (!token) return { ok: false, error: "GITHUB_DISPATCH_TOKEN isn't set" }
   try {
     const r = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "sireneum-makeplans" },
-      body: JSON.stringify({ event_type: "launch", client_payload: { id } }),
+      body: JSON.stringify({ event_type: "launch", client_payload: { id, api } }),
     })
     return r.ok ? { ok: true } : { ok: false, error: `GitHub ${r.status}: ${(await r.text()).slice(0, 200)}` }
   } catch (e) {
@@ -215,12 +216,22 @@ async function approve(req: Request) {
   const s = ID.test(id) ? await getSub(id) : null
   if (!s || !s.approveToken || !safeEqual(String(f.get("t") || ""), s.approveToken)) return html("<p>That link doesn't work.</p>", 404)
   if (s.status !== "submitted" && s.status !== "failed") return html(`<p>Already ${esc(s.status)}.</p>`)
-  const r = await dispatch(s.id)
+  const r = await dispatch(s.id, `${origin(req)}/api/makeplans`)
   if (!r.ok) return html(`<p>Couldn't start the launcher: ${esc(r.error)}</p><p class="muted">Check GITHUB_DISPATCH_TOKEN and LAUNCH_REPO.</p>`, 502)
   s.status = "launching"; s.log.push("approved, launching"); await putSub(s)
   return html(`<h1>Launching ${esc(s.answers.name)}</h1><p>The launcher is building their site. You'll get an email when it's live (usually 3–6 minutes).</p>`)
 }
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "group"
+// A library cover for groups with no group or place photo (the planner's pick), sent to the launcher as their photo.
+async function coverFor(s: any) {
+  const pics = s.plan?.pictures || []
+  if (pics.some((p: any) => p.kind === "group_photo" || p.kind === "place_photo") || !s.plan?.cover) return null
+  const c = (await getCovers()).find(x => x.key === s.plan.cover && x.active)
+  const data = c ? await coverFile(c.key) : null
+  if (!c || !data) return null
+  await updateCover(c.key, { usedBump: 1 } as any).catch(() => {})
+  return { key: c.key, b64: Buffer.from(data).toString("base64"), focus_x: c.focus_x, focus_y: c.focus_y, tint: true }
+}
 async function launchData(req: Request, id: string) {
   const s = await getSub(id)
   if (!s) return err("Not found", 404)
@@ -241,6 +252,7 @@ async function launchData(req: Request, id: string) {
   if (!s.site?.betaSite) { s.site = { ...s.site, betaSite: site }; await putSub(s) }
   return json({ id: s.id, answers: s.answers, chosen: s.chosen, versions, pictures: pics,
     plan: { pictures: s.plan?.pictures || [], colors: s.plan?.colors || null },
+    cover: await coverFor(s),
     beta: { collector: `${origin(req)}/api/makeplans/beta`, site, key } })
 }
 async function launched(req: Request, id: string, body: any) {
@@ -290,6 +302,12 @@ async function report(req: Request, kind: string) {
   const at = new Date().toISOString()
   const name = kind === "usage" ? `inbox/usage/${site}/${String(data.day || at).slice(0, 10)}.json` : `inbox/${kind}/${site}/${at}-${rand(4)}.json`
   await store().setJSON(name, { site, app: rec.name, at, ...data })
+  // Which look an organizer picked: feeds the look stats, so better-liked looks get dealt more.
+  if (kind === "event" && data.name === "art-choice" && rec.subId) {
+    const sub = await getSub(rec.subId)
+    const picked = sub?.versions.filter(v => v.status === "done")[Number(data.value)]
+    await countLook(picked?.look, "picked").catch(() => {})
+  }
   if (kind === "feedback") await notify(`Feedback from ${rec.name}`, `${data.text}\n\n(${data.role || "member"} · page ${data.page || "?"})`)
   if (kind === "survey") await notify(`After-event survey: ${rec.name}`, `Helped: ${data.helped}\nMissing: ${data.missing}\nWould pay $99: ${data.pay}`)
   return json({ ok: true })
@@ -325,7 +343,8 @@ async function overview() {
     const app = appNetlify(meter)
     x.cost = { setup, app, neon, usd: setup.usd + (app?.usd || 0) + (neon?.usd || 0) }
   }))
-  return json({ codes, subs, inbox, usage, rates: RATES, neonKey: Boolean(process.env.NEON_API_KEY) })
+  return json({ codes, subs, inbox, usage, rates: RATES, neonKey: Boolean(process.env.NEON_API_KEY),
+    looks: await getLooks(), lookStats: await getLookStats(), covers: await getCovers() })
 }
 async function saveCode(body: any) {
   const code = String(body.code || "").trim().toUpperCase()
@@ -346,6 +365,10 @@ export default async (req: Request) => {
   try {
     if (m === "POST" && route === "start") return await start(await req.json())
     if (m === "GET" && route === "art") return await art(url, isAdmin(req))
+    if (m === "GET" && route === "cover") {
+      const data = await coverFile(url.searchParams.get("k") || "")
+      return data ? new Response(data, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=3600" } }) : err("Not found", 404)
+    }
     if (m === "GET" && route === "picture") {
       const s = await runFor(url.searchParams.get("id"), url.searchParams.get("t")), i = Number(url.searchParams.get("i"))
       const data = s && (i === 0 || i === 1) ? await store().get(`pics/${s.id}/${i}.jpg`, { type: "arrayBuffer" }) : null
@@ -377,6 +400,16 @@ export default async (req: Request) => {
     if (route.startsWith("admin/")) {
       if (!isAdmin(req)) return err("Wrong admin key.", 401)
       if (m === "GET" && route === "admin/overview") return await overview()
+      if (m === "POST" && route === "admin/looks") return json({ look: await upsertLook(await req.json()) })
+      if (m === "POST" && route === "admin/covers") {
+        const b = await req.json()
+        const b64 = String(b.image || "").replace(/^data:image\/jpeg;base64,/, "")
+        if (b64.length > 6_000_000) return err("Picture too big (keep it under ~4 MB).", 413)
+        return json({ cover: await addCover(b, new Uint8Array(Buffer.from(b64, "base64"))) })
+      }
+      const cv = route.match(/^admin\/covers\/([a-z0-9-]+)$/)
+      if (cv && m === "PATCH") return json({ cover: await updateCover(cv[1], await req.json()) })
+      if (cv && m === "DELETE") { await deleteCover(cv[1]); return json({ ok: true }) }
       if (m === "POST" && route === "admin/codes") return await saveCode(await req.json())
       const del = route.match(/^admin\/codes\/([A-Z0-9-]+)$/)
       if (m === "DELETE" && del) { await store().delete(`codes/${del[1]}.json`); return json({ ok: true }) }
@@ -409,13 +442,15 @@ export default async (req: Request) => {
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
       if (m === "POST" && re) {
         const s = await getSub(re[1]); if (!s) return err("Not found", 404)
-        const r = await dispatch(s.id); if (!r.ok) return err(r.error || "failed", 502)
+        const r = await dispatch(s.id, `${origin(req)}/api/makeplans`); if (!r.ok) return err(r.error || "failed", 502)
         s.status = "launching"; s.log.push("relaunched"); await putSub(s); return json({ ok: true })
       }
     }
     return err("Not found", 404)
   } catch (e) {
     console.error(e)
+    // The admin page shows the real reason (e.g. "A look needs a name"); everyone else gets a plain message.
+    if (route.startsWith("admin/") && isAdmin(req)) return err(String((e as Error)?.message || e).slice(0, 300), 400)
     return err("Something went wrong on the server.", 500)
   }
 }

@@ -8,6 +8,7 @@
 import { getStore } from "@netlify/blobs"
 import { planVersions, drawVersion, type Usage } from "../makeplans/draw.mts"
 import { recordCost, type CostEntry } from "../makeplans/cost.mts"
+import { getLooks, getLookStats, countLook, proposeLook, getCovers } from "../makeplans/library.mts"
 import { notifySireneum } from "../makeplans/mail.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
 
@@ -64,12 +65,18 @@ export default async (req: Request) => {
     if (!s || s.planJob !== job || s.planStatus !== "queued") return
     s.planStatus = "planning"; s.planJob = null; await save(s)
     try {
-      const plan = await planVersions(s.answers || {}, { pictures: await pics(s), needColors: s.answers?.theme?.palette === "madlibs", usage })
+      const plan = await planVersions(s.answers || {}, {
+        pictures: await pics(s), needColors: s.answers?.theme?.palette === "madlibs", usage,
+        catalog: await getLooks(), stats: await getLookStats(),
+        covers: (await getCovers()).filter(c => c.active).map(({ key, title, description, tags }) => ({ key, title, description, tags })),
+      })
+      for (const d of plan.directions) await countLook(d.look, "shown")
+      if (plan.newLook) await proposeLook(plan.newLook, id).catch(e => console.warn("look not saved", e))
       const now = await load()
       now.plan = plan; now.planStatus = "done"
       now.versions = now.versions || []
       const start = now.versions.length
-      const jobs = plan.directions.map((_, d) => ({ n: start + d + 1, status: "queued", direction: d, job: rand(), startedAt: new Date().toISOString() }))
+      const jobs = plan.directions.map((_, d) => ({ n: start + d + 1, status: "queued", direction: d, look: plan.directions[d].look, job: rand(), startedAt: new Date().toISOString() }))
       now.versions.push(...jobs)
       await save(now)
       for (const v of jobs) if (!(await kick(now, { id, n: v.n, job: v.job }))) {

@@ -16,9 +16,9 @@ const PNG_WIDTH = { scene: 1200, badge: 660, sticker: 600 } as const
 type Kind = keyof typeof BOXES
 
 export type Answers = Record<string, any>
-export type Direction = { look?: string, title: string, idea: string, draws_on: string, scene: string, badge: string, sticker: string, caption: string, scale_line: string, seasoning?: string }
+export type Direction = { look?: string, lookSpec?: Look, title: string, idea: string, draws_on: string, scene: string, badge: string, sticker: string, caption: string, scale_line: string, seasoning?: string }
 export type PictureUse = { index: number, kind: "group_photo" | "place_photo" | "inspiration", focus_x: number, focus_y: number, treatment: "natural" | "tint", note?: string }
-export type Plan = { pictures: PictureUse[], cast?: string, colors?: { accent: string, accent2: string, bg: string }, directions: Direction[] }
+export type Plan = { pictures: PictureUse[], cast?: string, cover?: string, newLook?: Record<string, string>, colors?: { accent: string, accent2: string, bg: string }, directions: Direction[] }
 export type Drawn = { concept: string, scale: string, colors?: { accent: string, accent2: string, bg: string }, svg: Record<Kind, string>, png: Record<Kind, Uint8Array> }
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
@@ -32,7 +32,10 @@ export function dealChaos() {
 const SKETCH = `<filter id="sk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="2.4"/></filter>`
 
 /** Visual looks. Each direction gets a different one, so the three versions don't read as the same thing redrawn. */
-export const LOOKS: Record<string, { name: string, style: string, badge: string, sticker: string, sketch: boolean }> = {
+/** A visual look. The catalogue lives in the makeplans store (looks/catalog.json) and grows; these are the seeds. */
+export type Look = { name: string, style: string, badge: string, sticker: string, sketch: boolean }
+export type LookEntry = Look & { key: string, status: "active" | "proposed" | "retired", source: string, added: string, note?: string }
+export const LOOKS: Record<string, Look> = {
   drafting: {
     name: "Architect's drafting",
     style: `Simple black-and-white architectural drafting, hand-sketched, color only to call attention. Line drawings, mostly unfilled; round caps and joins; lines overshoot corners slightly. One or two dashed "hidden" lines, a little hatching under a ground line, maybe one drafting mark (north arrow, dimension line, section tag). Ink #1E2420 for most lines; the accent on ONE element per drawing. Lots of white space.`,
@@ -76,23 +79,37 @@ export const LOOKS: Record<string, { name: string, style: string, badge: string,
     sketch: false,
   },
 }
-export const lookOf = (k?: string) => LOOKS[k || ""] || LOOKS.drafting
-/** Keeps the three looks different even if the plan repeated or invented one: repeats get the dealt looks not yet used. */
-function distinctLooks(dirs: Direction[], dealt: string[]) {
-  const taken = new Set<string>()
-  const keep = dirs.map(d => (LOOKS[d.look || ""] && !taken.has(d.look!) ? (taken.add(d.look!), true) : false))
-  const spare = [...dealt, ...Object.keys(LOOKS)].filter((k, i, a) => a.indexOf(k) === i && !taken.has(k))
-  return dirs.map((d, i) => (keep[i] ? d : { ...d, look: spare.shift() }))
+export const seedLooks = (): LookEntry[] => Object.entries(LOOKS).map(([key, l]) => ({ key, ...l, status: "active", source: "seed", added: "2026-12-03" }))
+const lookOf = (d?: Direction) => d?.lookSpec || LOOKS[d?.look || ""] || LOOKS.drafting
+/** Keeps the three looks different even if the plan repeated or invented one: repeats get a dealt look not yet used. */
+function distinctLooks(dirs: Direction[], dealt: LookEntry[]) {
+  const taken = new Set<string>(), byKey = new Map(dealt.map(l => [l.key, l]))
+  const keep = dirs.map(d => (byKey.has(d.look || "") && !taken.has(d.look!) ? (taken.add(d.look!), true) : false))
+  const spare = dealt.filter(l => !taken.has(l.key))
+  return dirs.map((d, i) => {
+    const l = keep[i] ? byKey.get(d.look!)! : spare.shift()!
+    const { key, status, source, added, note, ...spec } = l
+    return { ...d, look: key, lookSpec: spec }
+  })
 }
-/** Three different looks, at random, for one plan. */
-export function dealLooks(): string[] {
-  const keys = Object.keys(LOOKS).sort(() => Math.random() - 0.5)
-  return keys.slice(0, 3)
+/** Deals 3 different active looks. Favors looks organizers pick more often, while new or rarely shown ones still get turns. */
+export function dealLooks(catalog: LookEntry[], stats: Record<string, { shown: number, picked: number }> = {}): LookEntry[] {
+  const pool = catalog.filter(l => l.status === "active")
+  const weight = (l: LookEntry) => { const st = stats[l.key] || { shown: 0, picked: 0 }; return st.shown < 3 ? 1 : 0.2 + (2 * (st.picked + 1)) / (st.shown + 2) }
+  const out: LookEntry[] = []
+  while (out.length < 3 && pool.length) {
+    const total = pool.reduce((t, l) => t + weight(l), 0)
+    let r = Math.random() * total, i = 0
+    while (i < pool.length - 1 && (r -= weight(pool[i])) > 0) i++
+    out.push(pool.splice(i, 1)[0])
+  }
+  for (const l of seedLooks()) if (out.length < 3 && !out.some(x => x.key === l.key)) out.push(l)
+  return out
 }
 
-function styleGuide(colors: { accent: string, accent2: string, bg: string } | null, lookKey?: string) {
-  const L = lookOf(lookKey)
-  const partsKit = (lookKey || "drafting") === "drafting" ? `PARTS KIT (optional): pieces in the house style you can copy into the scene inside <g transform="translate(x y) scale(s)">. Each sits on y=0 and grows upward.
+function styleGuide(colors: { accent: string, accent2: string, bg: string } | null, d?: Direction) {
+  const L = lookOf(d)
+  const partsKit = (d?.look || "drafting") === "drafting" ? `PARTS KIT (optional): pieces in the house style you can copy into the scene inside <g transform="translate(x y) scale(s)">. Each sits on y=0 and grows upward.
 ${Object.entries(parts).filter(([k]) => !k.startsWith("_")).map(([k, v]: [string, any]) => `- ${k} (${v.size}): ${v.svg}`).join("\n")}` : ""
   const c = colors ? `Palette (use only these, plus white): ink #1E2420, main color ${colors.accent}, accent ${colors.accent2}, paper ${colors.bg}. How much of each to use comes from the look.`
     : `Palette: you choose the group's three colors from their words and pictures (return them in "colors"): a main color dark enough for white text, an accent that pops, and a light paper color; plus ink #1E2420.`
@@ -139,7 +156,7 @@ function brief(a: Answers, d: Direction, cast?: string) {
   return `THE GROUP (for context only)
 ${groupFacts(a)}${cast ? `\n- The cast (from their group photo; use only if the direction calls for it, as stick figures or schematic markers): ${cast}` : ""}
 
-YOUR DIRECTION: "${d.title}" (look: ${lookOf(d.look).name})
+YOUR DIRECTION: "${d.title}" (look: ${lookOf(d).name})
 - The one idea: ${d.idea}
 - Scene: ${d.scene}
 - Badge pictogram: ${d.badge}
@@ -171,12 +188,17 @@ const PLAN_TOOL = {
         scene: { type: "string" }, badge: { type: "string" }, sticker: { type: "string" },
         caption: { type: "string" }, scale_line: { type: "string" }, seasoning: { type: "string" },
       }, required: ["look", "title", "idea", "draws_on", "scene", "badge", "sticker", "caption", "scale_line"] } },
+      cover: { type: "string", description: "Only when they gave no group or place photo: the key of the cover picture from the library that suits them best, or 'none'." },
+      new_look: { type: "object", description: "Optional: a look that isn't in the catalogue and would suit groups like this one. Saved for Sireneum to review; not used now.", properties: {
+        key: { type: "string" }, name: { type: "string" }, style: { type: "string" }, badge: { type: "string" }, sticker: { type: "string" }, why: { type: "string" },
+      } },
     },
     required: ["pictures", "directions"],
   },
 }
 
-function planGuide(needColors: boolean, cards: ReturnType<typeof dealChaos>[], looks: string[]) {
+export type CoverEntry = { key: string, title: string, description: string, tags: string[] }
+function planGuide(needColors: boolean, cards: ReturnType<typeof dealChaos>[], looks: LookEntry[], catalog: LookEntry[], covers: CoverEntry[]) {
   return `You are the art director for Sireneum, a design studio that makes a private planning app for each group of friends or family.
 Every app gets a set of drawings (a cover scene, an emblem that is also the app icon, and a sticker). The group sees three versions and picks one, so the three must look and feel TOTALLY different, as if from three different designers. An illustrator will draw each direction you write, one at a time.
 
@@ -189,7 +211,7 @@ YOUR JOB
 2. ${needColors ? `Pick the group's colors from their words and inspiration ("colors"): a main color dark enough for white text, an accent that pops, a light paper color (hex).` : `Colors are already chosen; leave "colors" out.`}
    A direction MAY use the cast in an abstract way: the right number of stick figures, schematic markers, a little diagram of the crew, never likenesses.
 3. Propose THREE directions, one in each of these looks (field "look"; use each exactly once, matching each look to the idea it suits best):
-${looks.map(k => `     - ${k}: ${LOOKS[k].name}. ${LOOKS[k].style}`).join("\n")}
+${looks.map(l => `     - ${l.key}: ${l.name}. ${l.style}`).join("\n")}
    The directions must differ in look, mood, subject, setting and main character/object, not just in arrangement:
    - Each is built on ONE main idea, taken from a DIFFERENT part of their answers (one feel line, one mad-lib word, their name, their first plan, an inspiration picture). Say which in "draws_on".
    - Never combine everything into one. Simple and specific beats clever and crowded.
@@ -198,6 +220,12 @@ ${looks.map(k => `     - ${k}: ${LOOKS[k].name}. ${LOOKS[k].style}`).join("\n")}
    - Gentle, specific humor; nothing mean or about anyone's body; no brands or copyrighted characters (evoke an original one instead); no real identifiable people.
    - Optionally give each direction one small "seasoning" from these random cards, only if it fits; otherwise leave it out:
 ${cards.map((c, i) => `     direction ${i + 1}: ${c.creature} · ${c.object} · ${c.weather} · ${c.motif}`).join("\n")}
+${covers.length ? `
+4. Cover picture: if they gave NO group or place photo, pick the library picture whose mood and setting suit them best ("cover": its key), or "none" if nothing fits. It is shown as-is on the cover, washed in their colors.
+${covers.map(c => `     - ${c.key}: ${c.title}. ${c.description}${c.tags.length ? ` [${c.tags.join(", ")}]` : ""}`).join("\n")}` : ""}
+
+NEW LOOKS (optional): the catalogue of looks grows over time. Current looks: ${catalog.filter(l => l.status !== "retired").map(l => l.name).join("; ")}.
+If this group made you think of a distinctly different look that would delight groups like them (a visual style, not a subject), describe it in "new_look" the same way the looks above are described (style, badge format that works as an app icon at 48px, sticker format) with a short "why". It is saved for Sireneum to review. Leave it out unless it is genuinely new and good.
 
 Answer only by calling plan_versions.`
 }
@@ -267,14 +295,15 @@ const b64 = (u: Uint8Array) => Buffer.from(u).toString("base64")
 
 const clamp01 = (n: unknown, d = 0.5) => (typeof n === "number" && n >= 0 && n <= 1 ? n : d)
 /** Sort the pictures and pick 3 directions (and colors, when the group asked us to choose). */
-export async function planVersions(a: Answers, opts: { pictures: Uint8Array[], needColors: boolean, usage?: Usage[] }): Promise<Plan> {
-  const cards = [dealChaos(), dealChaos(), dealChaos()], looks = dealLooks()
+export async function planVersions(a: Answers, opts: { pictures: Uint8Array[], needColors: boolean, usage?: Usage[], catalog?: LookEntry[], stats?: Record<string, { shown: number, picked: number }>, covers?: CoverEntry[] }): Promise<Plan> {
+  const catalog = opts.catalog?.length ? opts.catalog : seedLooks()
+  const cards = [dealChaos(), dealChaos(), dealChaos()], looks = dealLooks(catalog, opts.stats)
   const content = [
     ...opts.pictures.slice(0, 2).map(p => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64(p) } })),
     { type: "text", text: `THE GROUP\n${groupFacts(a)}\n- Pictures attached: ${opts.pictures.length} (shown above, numbered from 0)` },
   ]
   const usage = opts.usage || []
-  const out = (await claude(planGuide(opts.needColors, cards, looks), [{ role: "user", content }], PLAN_TOOL, "plan", usage)).input
+  const out = (await claude(planGuide(opts.needColors, cards, looks, catalog, opts.covers || []), [{ role: "user", content }], PLAN_TOOL, "plan", usage)).input
   const dirs = Array.isArray(out.directions) ? out.directions.slice(0, 3) : []
   if (dirs.length < 3) throw new Error(`the plan had ${dirs.length} directions, not 3`)
   const c = out.colors
@@ -283,6 +312,8 @@ export async function planVersions(a: Answers, opts: { pictures: Uint8Array[], n
       .map((p: any) => ({ index: p.index, kind: ["group_photo", "place_photo"].includes(p.kind) ? p.kind : "inspiration",
         focus_x: clamp01(p.focus_x), focus_y: clamp01(p.focus_y, 0.4), treatment: p.treatment === "tint" ? "tint" : "natural", note: String(p.note || "").slice(0, 200) })),
     cast: String(out.cast || "").slice(0, 120) || undefined,
+    cover: (opts.covers || []).some(c => c.key === out.cover) ? out.cover : undefined,
+    newLook: out.new_look?.name && out.new_look?.style ? Object.fromEntries(["key", "name", "style", "badge", "sticker", "why"].map(k => [k, String(out.new_look[k] || "").slice(0, 700)])) : undefined,
     colors: c && HEX.test(c.accent) && HEX.test(c.accent2) && HEX.test(c.bg) ? c : undefined,
     directions: distinctLooks(dirs.map((d: any) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, String(v ?? "").slice(0, 600)])) as Direction), looks),
   }
@@ -290,7 +321,7 @@ export async function planVersions(a: Answers, opts: { pictures: Uint8Array[], n
 
 /** Draw one direction: first pass, then a look-and-fix pass on the rendered pictures. Inspiration pictures only. */
 export async function drawVersion(a: Answers, opts: { direction: Direction, colors: { accent: string, accent2: string, bg: string } | null, pictures: Uint8Array[], cast?: string, usage?: Usage[], onStage?: (s: string) => Promise<void> }) {
-  const system = styleGuide(opts.colors, opts.direction.look)
+  const system = styleGuide(opts.colors, opts.direction)
   const first = [
     ...opts.pictures.slice(0, 2).map(p => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64(p) } })),
     { type: "text", text: brief(a, opts.direction, opts.cast) },
