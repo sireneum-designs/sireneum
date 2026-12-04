@@ -546,6 +546,7 @@ export default async (req: Request) => {
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
       if (m === "POST" && re) {
         const s = await getSub(re[1]); if (!s) return err("Not found", 404)
+        if (s.status === "live") return err("This app is already live.", 409)
         const r = await dispatch(s.id, `${origin(req)}/api/makeplans`); if (!r.ok) return err(r.error || "failed", 502)
         s.status = "launching"; s.log.push("relaunched"); await putSub(s); return json({ ok: true })
       }
