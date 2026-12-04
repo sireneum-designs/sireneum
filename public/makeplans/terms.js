@@ -35,7 +35,7 @@ export const TERMS_HTML = `
 
 <h3>Your information</h3>
 <ul>
-  <li>Each app keeps what its members put in it: names, contact details members choose to share, plans, votes and messages. Only members of that app can see it.</li>
+  <li>Each app keeps what its members put in it: names, contact details members choose to share, plans, votes and messages. Only members of that app can see it, plus Sireneum if an organizer allows it in the app (read-only, up to 14 days at a time; organizers get an email each time Sireneum looks in).</li>
   <li>We use email addresses to send sign-in codes and notifications, never for marketing.</li>
   <li>We don't sell anyone's information or show ads.</li>
   <li>During the beta we also collect the things described in the beta note below.</li>

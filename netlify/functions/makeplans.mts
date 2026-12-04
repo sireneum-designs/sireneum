@@ -347,6 +347,28 @@ async function appStatus(req: Request) {
   const p = await store().get(`paused/${site}.json`, { type: "json" }) as any
   return json({ paused: Boolean(p?.paused) }, 200)
 }
+// Sireneum help: the admin page asks for a one-time ticket (5 minutes); the app checks it here before letting us in read-only.
+async function supportTicket(id: string) {
+  const s = await getSub(id)
+  if (!s?.site?.betaSite || !s.site.url || s.status !== "live") return err("This run has no live app.", 400)
+  const ticket = rand(40)
+  await store().setJSON(`support/${s.site.betaSite}/${await sha(ticket)}.json`, { exp: Date.now() + 5 * 60_000 })
+  s.log.push("opened Sireneum view"); await putSub(s)
+  return json({ url: `${s.site.url.replace(/\/$/, "")}/api/support/enter?t=${encodeURIComponent(ticket)}` })
+}
+async function supportCheck(req: Request) {
+  const site = req.headers.get("x-beta-site") || "", key = req.headers.get("x-beta-key") || ""
+  if (!/^[a-z0-9-]{3,60}$/.test(site)) return err("unknown app", 401)
+  const rec = await store().get(`sites/${site}.json`, { type: "json" }) as any
+  if (!rec || !safeEqual(await sha(key), rec.keyHash)) return err("unknown app", 401)
+  const ticket = String((await req.json().catch(() => ({})))?.ticket || "")
+  if (!ticket) return err("no ticket", 400)
+  const k = `support/${site}/${await sha(ticket)}.json`
+  const t = await store().get(k, { type: "json" }) as any
+  if (!t) return err("bad ticket", 401)
+  await store().delete(k)
+  return t.exp > Date.now() ? json({ ok: true }) : err("expired", 401)
+}
 async function report(req: Request, kind: string) {
   if (!KINDS.has(kind)) return err("Not found", 404)
   const site = req.headers.get("x-beta-site") || "", key = req.headers.get("x-beta-key") || ""
@@ -497,6 +519,7 @@ export default async (req: Request) => {
     }
     const rep = route.match(/^beta\/(\w+)$/)
     if (m === "GET" && route === "beta/status") return await appStatus(req)
+    if (m === "POST" && route === "beta/support-check") return await supportCheck(req)
     if (rep && m === "POST") return await report(req, rep[1])
     if (route.startsWith("admin/")) {
       if (!isAdmin(req)) return err("Wrong admin key.", 401)
@@ -542,6 +565,8 @@ export default async (req: Request) => {
         const n = await redraw(req, s)
         return n ? json({ n }) : err("Couldn't start drawing.", 502)
       }
+      const sv = route.match(/^admin\/support\/([a-z0-9]+)$/)
+      if (m === "POST" && sv) return await supportTicket(sv[1])
       const ar = route.match(/^admin\/(archive|pause)\/([a-z0-9]+)$/)
       if (m === "POST" && ar) {
         const s = await getSub(ar[2]); if (!s) return err("Not found", 404)

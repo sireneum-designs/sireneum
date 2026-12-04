@@ -258,6 +258,7 @@ async function load() {
       s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
       s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
       s.status !== "draft" ? `<button data-copy="${s.id}" title="Opens the answers in the questionnaire to check before drawing">Copy as new test</button>` : "",
+      live ? `<button data-view="${s.id}">View app (if allowed)</button>` : "",
       live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
       `<button data-archive="${s.id}" data-on="${s.archived ? 0 : 1}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>`,
       s.status !== "draft" ? `<button data-owner="${s.id}" data-email="${esc(s.owner || "")}" data-live="${s.status === "live" ? 1 : 0}">Change organizer email</button>` : "",
@@ -417,6 +418,13 @@ document.addEventListener("click", async (e) => {
     dr.disabled = true;
     try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
     catch (err) { alert(err.message); dr.disabled = false; }
+  }
+  const vw = e.target.closest("[data-view]");
+  if (vw) {
+    const w = window.open("about:blank", "_blank"); // opened now, so the browser doesn't block it
+    try { const r = await api(`admin/support/${vw.dataset.view}`, { method: "POST", body: "{}" }); if (w) w.location.href = r.url; else location.href = r.url; }
+    catch (err) { w?.close(); alert(err.message); }
+    return;
   }
   const pz = e.target.closest("[data-pause]");
   if (pz) {
