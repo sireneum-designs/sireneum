@@ -165,6 +165,7 @@ function drawPic(i) {
     box.querySelector("img").src = URL.createObjectURL(PICS[i]);
   }
   A.pictures = PICS.filter(Boolean).length;
+  if (document.querySelector('section[data-step="feel"].here')) feelButton();
 }
 [0, 1].forEach((i) => {
   drawPic(i);
@@ -304,6 +305,12 @@ const need = {
   first: () => (A.invitees.some((p) => p.email && !EMAIL.test(p.email)) ? "One of the emails doesn't look right." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
+// On the feel page the button says "Skip" until something is typed or a picture is added.
+function feelButton() {
+  const empty = [0, 1, 2].every((i) => !$(`ml-${i}`).value.trim()) && !PICS.some(Boolean);
+  $("next").textContent = empty ? "Skip" : "Next";
+}
+document.addEventListener("input", (e) => { if (/^ml-\d$/.test(e.target.id || "")) feelButton(); });
 function show() {
   const list = visible(), key = list[at];
   for (const s of document.querySelectorAll("section[data-step]")) s.classList.toggle("here", s.dataset.step === key);
@@ -312,6 +319,7 @@ function show() {
   $("back").hidden = at === 0 || ["survey", "sent", "who"].includes(key);
   $("next").hidden = key === "sent";
   $("next").textContent = { code: "Start", review: "Send it", survey: "Done" }[key] || "Next";
+  if (key === "feel") feelButton();
   if (key === "look") draw();
   if (key === "review") summary();
   if (key === "survey") drawFelt();
