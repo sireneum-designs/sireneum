@@ -19,6 +19,9 @@ export const RATES = {
     plan: "Personal: $9/month, 1,000 credits",
     includedCredits: 1000,
     usdPerCredit: 0.01, // add-on pack: 500 credits for $5
+    monthlyFee: 9, // paid anyway
+    valuePerCredit: 0.009, // a credit's share of the $9 plan ($9 / 1,000)
+    pack: { credits: 500, usd: 5 }, // what going over costs, bought whole
     deploy: 15, // credits per production deploy
     computeGbHour: 10, // credits per GB-hour
     bandwidthGb: 20, // credits per GB
@@ -120,4 +123,40 @@ export function neonCost(months: { cuHours: number, storageGb: number, transferG
     total,
     launchEquivalentUsd: total.cuHours * L.cuHour + (now?.storageGb || 0) * L.gbMonth * months.length,
   }
+}
+
+// ---------- value vs out of pocket ----------
+// Value: what an app uses, priced at list or plan rates, whether or not a subscription already covers it.
+// Out of pocket: only what goes past what's already paid for (Anthropic over the monthly allowance, Netlify credit
+// packs past 1,000 a month, Neon past its free plan). Allowances are shared by every app, so an app's share of any
+// overage is its share of that month's use.
+export const month = (at?: string) => String(at || new Date().toISOString()).slice(0, 7)
+export type Use = { anthropicUsd: number, credits: number, neonValueUsd: number }
+export const valueOf = (u: Use) => u.anthropicUsd + u.credits * RATES.netlify.valuePerCredit + u.neonValueUsd
+export function setupUse(entries: CostEntry[], inMonth?: string): Use {
+  const c = setupCost(inMonth ? entries.filter(e => month(e.at) === inMonth) : entries)
+  return { anthropicUsd: c.anthropic.usd, credits: c.netlify.credits, neonValueUsd: 0 }
+}
+export function outOfPocket(total: Use) {
+  const A = RATES.anthropic, N = RATES.netlify
+  const anthropicOver = Math.max(0, total.anthropicUsd - A.includedMonthlyUsd)
+  const creditsOver = Math.max(0, total.credits - N.includedCredits)
+  const packs = Math.ceil(creditsOver / N.pack.credits)
+  return { anthropicOver, creditsOver, packs, netlifyOver: packs * N.pack.usd, usd: anthropicOver + packs * N.pack.usd }
+}
+/** One app's share of the month's out-of-pocket amount: its share of each service's use. */
+export function shareOf(app: Use, total: Use, oop: ReturnType<typeof outOfPocket>) {
+  return (total.anthropicUsd ? (app.anthropicUsd / total.anthropicUsd) * oop.anthropicOver : 0)
+    + (total.credits ? (app.credits / total.credits) * oop.netlifyOver : 0)
+}
+/** Monthly snapshots of an app's cumulative traffic meter, so a month's use = this month's latest minus last month's. */
+export async function meterMonth(site: string, meter: any) {
+  if (!site || !meter) return null
+  const m = month()
+  await store().setJSON(`meter/${site}/${m}.json`, { ...meter, at: new Date().toISOString() })
+  const { blobs } = await store().list({ prefix: `meter/${site}/` })
+  const prevKey = blobs.map(b => b.key).filter(k => k < `meter/${site}/${m}.json`).sort().at(-1)
+  const prev = prevKey ? await store().get(prevKey, { type: "json" }) as any : null
+  const d = (k: string) => Math.max(0, (Number(meter[k]) || 0) - (Number(prev?.[k]) || 0))
+  return { requests: d("requests"), fnMs: d("fnMs"), bytesOut: d("bytesOut"), opens: d("opens") }
 }

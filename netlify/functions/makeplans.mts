@@ -19,7 +19,7 @@
      RESEND_API_KEY        emails; MAKEPLANS_FROM = the From header; MAKEPLANS_NOTIFY = where new runs and feedback go
    ─────────────────────────────────────────────────────────── */
 import { getLooks, getLookStats, countLook, upsertLook, getCovers, addCover, updateCover, deleteCover, coverFile } from "../makeplans/library.mts"
-import { recordCost, ledger, setupCost, appNetlify, neonProject, neonHistory, neonCost, RATES } from "../makeplans/cost.mts"
+import { recordCost, ledger, setupCost, appNetlify, neonProject, neonHistory, neonCost, RATES, month, setupUse, valueOf, outOfPocket, shareOf, meterMonth, type Use } from "../makeplans/cost.mts"
 import { getStore } from "@netlify/blobs"
 import type { Config } from "@netlify/functions"
 
@@ -398,16 +398,30 @@ async function overview(req: Request) {
   const latestUsage = new Map<string, any>()
   for (const u of usage as any[]) if (!latestUsage.has(u.site) || String(u.day) > String(latestUsage.get(u.site).day)) latestUsage.set(u.site, u)
   const raw = new Map((await listJSON("subs/", 500)).map((s: any) => [s.id, s]))
+  const thisMonth = month()
+  const uses: { x: any, all: Use, now: Use }[] = []
   await Promise.all(subs.map(async (x: any) => {
     const s: any = raw.get(x.id)
-    const setup = setupCost(await ledger(x.id))
+    const entries = await ledger(x.id)
+    const setup = setupCost(entries)
     const meter = latestUsage.get(s?.site?.betaSite)?.meter
     let neon = null
     if (s?.site?.neon) { await neonProject(s.site.neon); neon = neonCost(await neonHistory(s.site.neon)) }
-    const app = appNetlify(meter)
-    x.cost = { setup, app, neon, usd: setup.usd + (app?.usd || 0) + (neon?.usd || 0) }
+    const app = appNetlify(meter), appNow = appNetlify(await meterMonth(s?.site?.betaSite, meter) || undefined)
+    const neonNowValue = neon?.thisMonth?.period === thisMonth ? neon.thisMonth.cuHours * RATES.neon.launchEquivalent.cuHour + neon.thisMonth.storageGb * RATES.neon.launchEquivalent.gbMonth : 0
+    const all = { ...setupUse(entries), credits: setup.netlify.credits + (app?.credits || 0), neonValueUsd: neon?.launchEquivalentUsd || 0 }
+    const now = { ...setupUse(entries, thisMonth), neonValueUsd: neonNowValue }
+    now.credits += appNow?.credits || 0
+    uses.push({ x, all, now })
+    x.cost = { setup, app, neon, usd: setup.usd + (app?.usd || 0) + (neon?.usd || 0), value: valueOf(all), valueMonth: valueOf(now), use: all, useMonth: now }
   }))
-  return json({ codes, subs, inbox, usage, rates: RATES, neonKey: Boolean(process.env.NEON_API_KEY),
+  // The month across every run: how much of each allowance is used, and what goes past it.
+  const total: Use = uses.reduce((t, u) => ({ anthropicUsd: t.anthropicUsd + u.now.anthropicUsd, credits: t.credits + u.now.credits, neonValueUsd: t.neonValueUsd + u.now.neonValueUsd }), { anthropicUsd: 0, credits: 0, neonValueUsd: 0 })
+  const oop = outOfPocket(total)
+  for (const u of uses) u.x.cost.outOfPocketMonth = shareOf(u.now, total, oop)
+  const portfolio = { month: thisMonth, total, value: valueOf(total), outOfPocket: oop,
+    neonMaxPct: Math.max(0, ...uses.map(u => u.x.cost.neon?.thisMonth?.pctCompute || 0)) }
+  return json({ codes, subs, inbox, usage, rates: RATES, portfolio, neonKey: Boolean(process.env.NEON_API_KEY),
     looks: await getLooks(), lookStats: await getLookStats(), covers: await getCovers(origin(req)) })
 }
 async function saveCode(body: any) {

@@ -26,6 +26,12 @@
   details.sect > summary h2::before { content: ""; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
   details.sect[open] > summary h2::before { transform: rotate(45deg); }
   .count { font-size: 14px; font-weight: 400; }
+  .costgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .costgrid .card { display: grid; gap: 4px; align-content: start; }
+  .costgrid .big { font-size: 26px; }
+  .costgrid .sub { font-size: 12px; color: var(--muted); }
+  .meter { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--ink); }
   button.danger { color: var(--bad); border-color: currentColor; }
   tr.archived { opacity: .55; }
   table.runs { overflow: visible; }
@@ -173,25 +179,28 @@ function costSection(d) {
   const runs = d.subs.filter((s) => s.cost);
   const by = {};
   for (const s of runs) {
-    const k = s.code || "(none)", b = (by[k] ||= { runs: 0, live: 0, anthropic: 0, setupCr: 0, appCr: 0, cuH: 0, usd: 0 });
+    const k = s.code || "(none)", b = (by[k] ||= { runs: 0, live: 0, value: 0, valueMonth: 0, oop: 0 });
     b.runs++; if (s.status === "live") b.live++;
-    b.anthropic += s.cost.setup.anthropic.usd; b.setupCr += s.cost.setup.netlify.credits; b.appCr += s.cost.app?.credits || 0;
-    b.cuH += s.cost.neon?.total?.cuHours || 0; b.usd += s.cost.usd;
+    b.value += s.cost.value || 0; b.valueMonth += s.cost.valueMonth || 0; b.oop += s.cost.outOfPocketMonth || 0;
   }
-  const rows = Object.entries(by).sort((x, y) => y[1].usd - x[1].usd);
-  const tot = rows.reduce((t, [, b]) => ({ anthropic: t.anthropic + b.anthropic, cr: t.cr + b.setupCr + b.appCr, usd: t.usd + b.usd }), { anthropic: 0, cr: 0, usd: 0 });
-  const R = d.rates;
-  return `<details class="sect" open><summary><h2>Costs <span class="muted count">${usd(tot.usd)}</span></h2></summary>
-  <div class="row" style="gap:12px;margin-bottom:10px">
-    <div class="card"><span class="muted">All runs</span><br><b style="font-size:20px">${usd(tot.usd)}</b></div>
-    <div class="card"><span class="muted">Anthropic (covered up to $${R.anthropic.includedMonthlyUsd}/mo)</span><br><b style="font-size:20px">${usd(tot.anthropic)}</b></div>
-    <div class="card"><span class="muted">Netlify credits (${esc(R.netlify.plan)})</span><br><b style="font-size:20px">${num(tot.cr)}</b></div>
-    <div class="card"><span class="muted">Neon</span><br><b style="font-size:20px">$0</b> <span class="muted">${esc(R.neon.plan)}</span></div>
+  const rows = Object.entries(by).sort((x, y) => y[1].value - x[1].value);
+  const R = d.rates, P = d.portfolio || { total: { anthropicUsd: 0, credits: 0 }, outOfPocket: { usd: 0, packs: 0, anthropicOver: 0 }, value: 0, neonMaxPct: 0 };
+  const allValue = runs.reduce((t, s) => t + (s.cost.value || 0), 0);
+  const bar = (used, of) => `<span class="meter"><i style="width:${Math.min(100, (used / of) * 100).toFixed(1)}%"></i></span>`;
+  const mname = new Date(`${P.month}-15`).toLocaleString([], { month: "long" });
+  return `<details class="sect" open><summary><h2>Costs <span class="muted count">${mname}: ${usd(P.outOfPocket.usd)} out of pocket · ${usd(P.value)} value</span></h2></summary>
+  <div class="costgrid">
+    <div class="card"><span class="muted">Out of pocket, ${esc(mname)}</span><b class="big">${usd(P.outOfPocket.usd)}</b><span class="sub">beyond plans you already pay for</span></div>
+    <div class="card"><span class="muted">Value, ${esc(mname)}</span><b class="big">${usd(P.value)}</b><span class="sub">all use at list and plan rates</span></div>
+    <div class="card"><span class="muted">Anthropic</span><b>${usd(P.total.anthropicUsd)} <span class="muted">of $${R.anthropic.includedMonthlyUsd} included</span></b>${bar(P.total.anthropicUsd, R.anthropic.includedMonthlyUsd)}<span class="sub">${P.outOfPocket.anthropicOver ? `${usd(P.outOfPocket.anthropicOver)} over` : "within the allowance"}</span></div>
+    <div class="card"><span class="muted">Netlify</span><b>${num(P.total.credits)} <span class="muted">of ${num(R.netlify.includedCredits)} credits</span></b>${bar(P.total.credits, R.netlify.includedCredits)}<span class="sub">${P.outOfPocket.packs ? `${P.outOfPocket.packs} extra pack${P.outOfPocket.packs > 1 ? "s" : ""} (${usd(P.outOfPocket.netlifyOver)})` : `within the $${R.netlify.monthlyFee} plan`}</span></div>
+    <div class="card"><span class="muted">Neon</span><b>$0 <span class="muted">free plan</span></b>${bar(P.neonMaxPct, 100)}<span class="sub">busiest app at ${num(P.neonMaxPct)}% of its free compute</span></div>
   </div>
   ${d.neonKey ? "" : `<p class="bad">Neon usage needs NEON_API_KEY on the sireneum site.</p>`}
-  <table><tr><th>Code</th><th>Runs</th><th>Anthropic</th><th>Netlify setup</th><th>Netlify running (est.)</th><th>Neon CU-hours</th><th>Total</th></tr>
-  ${rows.map(([k, b]) => `<tr><td><b>${esc(k)}</b></td><td>${b.runs}${b.live ? ` <span class="muted">(${b.live} live)</span>` : ""}</td><td>${usd(b.anthropic)}</td><td>${num(b.setupCr)} cr</td><td>${num(b.appCr)} cr</td><td>${num(b.cuH, 2)}</td><td><b>${usd(b.usd)}</b></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Nothing tracked yet.</td></tr>`}</table>
-  <p class="muted" style="font-size:12px">Rates checked ${esc(R.checked)}. Anthropic and deploys are exact; Netlify running costs are estimated from each app's own counts; Neon is free (shown as use against the per-app free allowance, and what it would cost on the paid plan). Netlify credits at ${usd(R.netlify.usdPerCredit)} each. Tracking started 3 Dec 2026; earlier runs show $0.</p></details>`;
+  <table><tr><th>Code</th><th>Runs</th><th>Value, all time</th><th>Value, ${esc(mname)}</th><th>Out of pocket, ${esc(mname)}</th></tr>
+  ${rows.map(([k, b]) => `<tr><td><b>${esc(k)}</b></td><td>${b.runs}${b.live ? ` <span class="muted">(${b.live} live)</span>` : ""}</td><td>${usd(b.value)}</td><td>${usd(b.valueMonth)}</td><td><b>${usd(b.oop)}</b></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Nothing tracked yet.</td></tr>`}
+  ${rows.length > 1 ? `<tr><td><b>All</b></td><td></td><td><b>${usd(allValue)}</b></td><td><b>${usd(P.value)}</b></td><td><b>${usd(P.outOfPocket.usd)}</b></td></tr>` : ""}</table>
+  <p class="muted" style="font-size:12px"><b>Value</b> prices everything an app uses as if paid for separately: Anthropic at list price, Netlify credits at the plan's ${(R.netlify.valuePerCredit * 100).toFixed(1)}¢ each, Neon at the paid plan's rates. <b>Out of pocket</b> is only what goes past what you already pay (Anthropic past $${R.anthropic.includedMonthlyUsd} a month, Netlify packs of ${R.netlify.pack.credits} credits for $${R.netlify.pack.usd} past ${num(R.netlify.includedCredits)}, Neon past its free plan), split across apps by their share of the month's use. Fixed fees paid anyway: Netlify $${R.netlify.monthlyFee}/month; Claude Max. This page only sees Make Plans use: other apps share the same allowances. Rates checked ${esc(R.checked)}; tracking began 3 Dec 2026.</p></details>`;
 }
 
 function planTile(s) {
@@ -234,7 +243,7 @@ async function load() {
   ${coversSection(d)}
 
   <h2>Setup runs <label class="muted count" style="margin-left:auto"><input type="checkbox" id="showArchived" ${SHOW_ARCHIVED ? "checked" : ""}> show archived (${d.subs.filter((s) => s.archived).length})</label></h2>
-  <table class="runs"><tr><th>Run</th><th>Group</th><th>Status</th><th>Drawings</th><th>Time</th><th>Cost</th><th>Their take</th><th></th></tr>
+  <table class="runs"><tr><th>Run</th><th>Group</th><th>Status</th><th>Drawings</th><th>Time</th><th>Value</th><th>Their take</th><th></th></tr>
   ${d.subs.filter((s) => SHOW_ARCHIVED || !s.archived).sort((a, b) => (b.num || 0) - (a.num || 0)).map((s) => {
     const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
     const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1])[0];
@@ -261,7 +270,7 @@ async function load() {
         ${s.site?.error ? `<div class="sub bad" title="${esc(s.site.error)}">launch error</div>` : ""}</td>
       <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : `<span class="sub">–</span>`)}</div></td>
       <td>${mins(total)}${slow ? `<div class="sub">most: ${esc(slow[0])}</div>` : ""}</td>
-      <td>${s.cost ? `<details class="pop"><summary>${usd(s.cost.usd)}</summary><div class="pop-panel">${costCell(s.cost)}</div></details>` : "–"}</td>
+      <td>${s.cost ? `<details class="pop"><summary>${usd(s.cost.value || 0)}</summary><div class="pop-panel"><div class="cost"><b>Value ${usd(s.cost.value || 0)}</b> all time · ${usd(s.cost.valueMonth || 0)} this month<br><b>Out of pocket ${usd(s.cost.outOfPocketMonth || 0)}</b> this month</div><hr style="border:0;border-top:1px solid var(--line);margin:8px 0">${costCell(s.cost)}</div></details>` : "–"}${s.cost?.outOfPocketMonth >= 0.01 ? `<div class="sub bad">${usd(s.cost.outOfPocketMonth)} out of pocket</div>` : ""}</td>
       <td>${s.survey ? `<span class="felt">${esc(s.survey.felt || "?")}</span>${s.survey.text ? `<div class="sub clip" title="${esc(s.survey.text)}">${esc(s.survey.text)}</div>` : ""}` : `<span class="sub">–</span>`}</td>
       <td class="acts">${primary}<details class="pop menu"><summary aria-label="More">•••</summary><div class="pop-panel">${menu}</div></details></td></tr>`;
   }).join("") || `<tr><td colspan="8" class="muted">No runs yet.</td></tr>`}</table>
