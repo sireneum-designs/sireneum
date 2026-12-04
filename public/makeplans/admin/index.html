@@ -240,7 +240,9 @@ async function load() {
     const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1])[0];
     const art = (n, k) => `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}`;
     const live = s.site?.betaSite && (s.status === "live" || s.site?.url);
-    const primary = s.approve ? `<a class="btn sm" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review"}</a>` : "";
+    // Review only once the drawings are finished (planning failed or every version done/failed); until then, say so.
+    const drawing = s.status === "submitted" && (["queued", "planning"].includes(s.planStatus) || (s.versions || []).some((v) => !["done", "failed"].includes(v.status)));
+    const primary = drawing ? `<span class="sub">drawing…</span>` : s.approve ? `<a class="btn sm" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review"}</a>` : "";
     const menu = [
       s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
       s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
