@@ -246,7 +246,7 @@ async function load() {
     const menu = [
       s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
       s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
-      s.status !== "draft" ? `<button data-copy="${s.id}" data-name="${esc(s.name || "")}">Copy as new test</button>` : "",
+      s.status !== "draft" ? `<button data-copy="${s.id}" title="Opens the answers in the questionnaire to check before drawing">Copy as new test</button>` : "",
       live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
       `<button data-archive="${s.id}" data-on="${s.archived ? 0 : 1}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>`,
       `<button data-export="${s.id}" data-name="${esc(s.name || "run")}">Download data</button>`,
@@ -256,7 +256,7 @@ async function load() {
       <td class="num">${String(s.num || "–").padStart(3, "0")}</td>
       <td><b>${esc(s.name || "(no name yet)")}</b><div class="sub">${esc(s.owner || "")}</div><div class="sub">${esc(s.code)} · ${when(s.created)}</div></td>
       <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.archived ? ` <span class="pill draft">archived</span>` : ""}
-        ${s.status === "draft" ? `<div class="sub">at ${esc(s.lastStep || "start")}</div>` : ""}
+        ${s.status === "draft" ? `<div class="sub">${s.copyOf ? `copy of ${String(s.copyOf).padStart(3, "0")}, ` : ""}at ${esc(s.lastStep || "start")}</div>` : ""}
         ${s.site?.url ? `<div class="sub"><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a></div>` : ""}
         ${s.site?.error ? `<div class="sub bad" title="${esc(s.site.error)}">launch error</div>` : ""}</td>
       <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : `<span class="sub">–</span>`)}</div></td>
@@ -380,11 +380,10 @@ document.addEventListener("click", async (e) => {
   if (lg) { alert(lg.dataset.log || "(empty)"); return; }
   const cpy = e.target.closest("[data-copy]");
   if (cpy) {
-    const name = prompt("Name for the new test (same answers and pictures; new drawings):", cpy.dataset.name ? `${cpy.dataset.name} 2` : "");
-    if (name === null) return;
-    cpy.disabled = true;
-    try { await api(`admin/copy/${cpy.dataset.copy}`, { method: "POST", body: JSON.stringify({ name }) }); load(); }
-    catch (err) { alert(err.message); cpy.disabled = false; }
+    // Opens the copy in the questionnaire (new tab) on its review screen; nothing is drawn until Send.
+    const tab = window.open("about:blank", "_blank");
+    try { const r = await api(`admin/copy/${cpy.dataset.copy}`, { method: "POST", body: "{}" }); if (tab) tab.location = r.url; else location.href = r.url; load(); }
+    catch (err) { tab?.close(); alert(err.message); }
     return;
   }
   const rl = e.target.closest("[data-relaunch]");

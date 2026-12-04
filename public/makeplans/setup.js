@@ -243,6 +243,11 @@ const store = {
   set: (v) => { try { localStorage.setItem("mp_run", JSON.stringify(v)); } catch { /* private mode */ } },
   del: () => { try { localStorage.removeItem("mp_run"); } catch { /* */ } },
 };
+// Sireneum's admin "Copy as new test" opens this page with ?run=…&t=…: the copy's answers load for checking before Send.
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get("run") && q.get("t")) { store.set({ id: q.get("run"), token: q.get("t"), code: q.get("code") || "" }); history.replaceState(null, "", location.pathname); }
+}
 let RUN = store.get();
 if (RUN?.code) $("code").value = RUN.code;
 async function post(path, body) {
@@ -401,7 +406,9 @@ async function resumeRun() {
   show();
   const note = document.createElement("p");
   note.className = "hint resumed";
-  note.innerHTML = `Welcome back. Your answers were saved. <button type="button" class="linkish" id="start-over">Start over</button>`;
+  note.innerHTML = d.copyOf
+    ? `Copy of run #${String(d.copyOf).padStart(3, "0")}. Check or change anything (Back goes through every screen), then Send to start the drawings.`
+    : `Welcome back. Your answers were saved. <button type="button" class="linkish" id="start-over">Start over</button>`;
   document.querySelector(`[data-step="${list[at]}"] h2, [data-step="${list[at]}"] h1`)?.after(note);
-  $("start-over").addEventListener("click", () => { if (confirm("Clear your answers and start over?")) { store.del(); location.reload(); } });
+  $("start-over")?.addEventListener("click", () => { if (confirm("Clear your answers and start over?")) { store.del(); location.reload(); } });
 }

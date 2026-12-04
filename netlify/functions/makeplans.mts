@@ -54,7 +54,7 @@ const isLauncher = (req: Request) => { const k = env("LAUNCH_SECRET"); return k.
 
 export type Version = { n: number, status: string, job?: string | null, direction?: number, look?: string, title?: string, concept?: string, scale?: string, colors?: any, error?: string, cards?: any, startedAt?: string, doneAt?: string }
 export type Sub = {
-  num?: number, archived?: boolean,
+  num?: number, archived?: boolean, copyOf?: number,
   id: string, token: string, code: string, created: string, updated: string,
   status: "draft" | "submitted" | "launching" | "live" | "failed",
   answers: Record<string, any>, pictures: number,
@@ -161,7 +161,7 @@ async function redraw(req: Request, s: Sub) {
 }
 // Picking up a questionnaire where it stopped (same device: the browser keeps the run's id and token).
 async function resume(s: Sub) {
-  return json({ status: s.status, answers: s.answers, lastStep: s.lastStep, pictures: s.pictures })
+  return json({ status: s.status, answers: s.answers, lastStep: s.lastStep, pictures: s.pictures, copyOf: s.copyOf || null })
 }
 async function art(url: URL, admin: boolean) {
   const id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n")), k = url.searchParams.get("k") || ""
@@ -180,28 +180,27 @@ async function submit(req: Request, s: Sub, body: any) {
   s.approveToken = rand(32)
   s.log.push("submitted; planning drawings")
   await putSub(s)
-  const c = await store().get(`codes/${s.code}.json`, { type: "json" }) as any
+  const c = s.copyOf ? null : await store().get(`codes/${s.code}.json`, { type: "json" }) as any
   if (c) { c.uses = (c.uses || 0) + 1; await store().setJSON(`codes/${s.code}.json`, c) }
   // The drawings happen now, in the background; Sireneum gets one email when they're ready to review.
   if (!(await startPlan(req, s))) await notify(`Couldn't start drawings: ${s.answers.name || "(unnamed)"}`, `Run ${s.id}. Use "Draw a version" on the admin page: ${origin(req)}/makeplans/admin/`)
   return json({ ok: true })
 }
-// Admin: a fresh run from an earlier one's answers and pictures, drawn again from scratch (new plan, new looks).
-// Costs drawing tokens only; nothing is launched until approved.
+// Admin: a fresh run from an earlier one's answers and pictures. It opens in the questionnaire on the review screen,
+// so everything can be checked or changed; Send starts the drawings as usual. Costs nothing until then.
 async function copyRun(req: Request, from: Sub, name?: string) {
   const now = new Date().toISOString()
   const answers = structuredClone(from.answers || {})
   if (name) answers.name = String(name).slice(0, 60)
-  const s: Sub = { num: await nextNumber("counters/runs.json"), id: rand(16), token: rand(32), code: from.code, created: now, updated: now, status: "submitted", answers, pictures: from.pictures || 0,
-    steps: from.steps || {}, lastStep: "sent", versions: [], chosen: 0, timing: { ...from.timing }, approveToken: rand(32),
-    log: [`copied from run #${from.num ?? "?"} ${from.id} (${from.answers?.name || "unnamed"}); planning drawings`] }
+  const s: Sub = { num: await nextNumber("counters/runs.json"), id: rand(16), token: rand(32), code: from.code, created: now, updated: now, status: "draft", answers, pictures: from.pictures || 0,
+    steps: {}, lastStep: "review", versions: [], chosen: 0, timing: { startedAt: now }, copyOf: from.num,
+    log: [`copied from run #${from.num ?? "?"} ${from.id} (${from.answers?.name || "unnamed"}); waiting for review in the questionnaire`] } as Sub
   for (let i = 0; i < s.pictures; i++) {
     const d = await store().get(`pics/${from.id}/${i}.jpg`, { type: "arrayBuffer" })
     if (d) await store().set(`pics/${s.id}/${i}.jpg`, d)
   }
   await putSub(s)
-  if (!(await startPlan(req, s))) return err("Copied, but couldn't start the drawings. Use Draw a version on it.", 502)
-  return json({ id: s.id })
+  return json({ id: s.id, url: `/makeplans/?run=${s.id}&t=${s.token}&code=${encodeURIComponent(s.code)}` })
 }
 async function survey(s: Sub, body: any) {
   s.survey = { felt: String(body.felt || "").slice(0, 30), text: String(body.text || "").slice(0, 4000), at: new Date().toISOString() }
@@ -379,7 +378,7 @@ async function overview(req: Request) {
   }
   const codes = await listJSON("codes/")
   const subs = (await listJSON("subs/", 500)).map((s: any) => ({
-    num: s.num, archived: Boolean(s.archived), id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
+    num: s.num, archived: Boolean(s.archived), copyOf: s.copyOf || null, id: s.id, token: s.token, code: s.code, status: s.status, created: s.created, updated: s.updated, name: s.answers?.name, owner: s.answers?.owner?.email,
     lastStep: s.lastStep, steps: s.steps, pictures: s.pictures, versions: s.versions?.map((v: any) => ({ n: v.n, status: v.status, title: v.title, concept: v.concept, scale: v.scale, error: v.error })),
     chosen: s.chosen, survey: s.survey, timing: s.timing, site: s.site, log: s.log, planStatus: s.planStatus, planError: s.planError,
     approve: ["submitted", "failed"].includes(s.status) ? `/api/makeplans/approve?id=${s.id}&t=${s.approveToken}` : null,
