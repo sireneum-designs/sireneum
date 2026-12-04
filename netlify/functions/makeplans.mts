@@ -71,12 +71,12 @@ async function runFor(id: unknown, token: unknown) {
   const s = await getSub(id)
   return s && typeof token === "string" && safeEqual(token, s.token) ? s : null
 }
-async function mail(to: string, subject: string, text: string) {
+async function mail(to: string, subject: string, text: string, replyTo?: string) {
   const key = env("RESEND_API_KEY"), from = env("MAKEPLANS_FROM")
   if (!key || !from || !to) { console.log("mail skipped", subject); return false }
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ from, to: to.split(",").map(s => s.trim()), subject, text }),
+    body: JSON.stringify({ from, to: to.split(",").map(s => s.trim()), subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
   }).catch(() => null)
   return Boolean(r?.ok)
 }
@@ -433,10 +433,29 @@ async function saveCode(body: any) {
   const prev = await store().get(`codes/${code}.json`, { type: "json" }) as any
   const days = Number(body.expiresDays)
   await store().setJSON(`codes/${code}.json`, {
-    code, label: String(body.label || "").slice(0, 80), maxUses: Math.max(0, Number(body.maxUses) || 0), uses: prev?.uses || 0,
+    code, label: String(body.label || "").slice(0, 80), maxUses: Math.max(0, Number(body.maxUses) || 0), uses: prev?.uses || 0, sent: prev?.sent || [],
     expires: days > 0 ? new Date(Date.now() + days * 864e5).toISOString() : null, created: prev?.created || new Date().toISOString(),
   })
   return json({ ok: true, code })
+}
+
+// Send a code: emailed from here, or (texts) just logged, since the text goes out from Rachel's own phone.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+async function sendCode(code: string, body: any) {
+  const key = `codes/${code}.json`
+  const c = await store().get(key, { type: "json" }) as any
+  if (!c) return err("No such code.", 404)
+  const to = String(body.to || "").trim().slice(0, 120), via = body.via === "text" ? "text" : "email"
+  const message = String(body.message || "").slice(0, 4000)
+  if (via === "email") {
+    if (!EMAIL.test(to)) return err("That email doesn't look right.", 400)
+    if (!message.trim()) return err("Write a message first.", 400)
+    if (!await mail(to, String(body.subject || "Your Make Plans beta code").slice(0, 140), message, env("MAKEPLANS_NOTIFY") || undefined)) return err("The email didn't send. Try again in a minute.", 502)
+  }
+  c.sent = [...(c.sent || []), { to, via, at: new Date().toISOString() }].slice(-20)
+  if (!c.label && body.name) c.label = String(body.name).slice(0, 80)
+  await store().setJSON(key, c)
+  return json({ ok: true })
 }
 
 export default async (req: Request) => {
@@ -493,6 +512,8 @@ export default async (req: Request) => {
       if (cv && m === "PATCH") return json({ cover: await updateCover(cv[1], await req.json()) })
       if (cv && m === "DELETE") { await deleteCover(cv[1]); return json({ ok: true }) }
       if (m === "POST" && route === "admin/codes") return await saveCode(await req.json())
+      const snd = route.match(/^admin\/codes\/([A-Z0-9-]+)\/send$/)
+      if (m === "POST" && snd) return await sendCode(snd[1], await req.json())
       const del = route.match(/^admin\/codes\/([A-Z0-9-]+)$/)
       if (m === "DELETE" && del) { await store().delete(`codes/${del[1]}.json`); return json({ ok: true }) }
       // Everything about one run in one file (answers, timings, pictures, every drawing and what fed it), for review.

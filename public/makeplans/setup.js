@@ -253,6 +253,8 @@ const store = {
 }
 let RUN = store.get();
 if (RUN?.code) $("code").value = RUN.code;
+// An invite link carries the code (?code=MP-…): fill it in for them.
+{ const c = new URLSearchParams(location.search).get("code"); if (c && !RUN) $("code").value = c.toUpperCase(); }
 async function post(path, body) {
   if (!RUN) throw new Error("Start with your beta code.");
   const r = await fetch(`${API}/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: RUN.id, token: RUN.token, ...body }) }).catch(() => null);

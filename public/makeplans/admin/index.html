@@ -11,6 +11,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Inter, system-ui, sans-serif; }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 80px; }
   h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 30px 0 10px; letter-spacing: .02em; }
+  .small { font-size: 12px; }
   .muted { color: var(--muted); } .bad { color: var(--bad); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -234,9 +235,10 @@ async function load() {
     <input name="expiresDays" type="number" min="0" placeholder="Expires in days" style="width:150px">
     <button>New code</button>
   </form>
-  <table style="margin-top:10px"><tr><th>Code</th><th>For</th><th>Used</th><th>Expires</th><th></th></tr>
+  <table style="margin-top:10px"><tr><th>Code</th><th>For</th><th>Used</th><th>Expires</th><th>Sent</th><th></th></tr>
   ${d.codes.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.label)}</td><td>${c.uses || 0}${c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>${c.expires ? when(c.expires) : "never"}</td>
-    <td><button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No codes yet.</td></tr>`}</table>
+    <td class="muted small">${(c.sent || []).slice(-1).map((x) => `${x.via === "text" ? "Texted" : "Emailed"} ${esc(x.to)} · ${when(x.at)}`).join("")}</td>
+    <td style="white-space:nowrap"><button data-send="${esc(c.code)}" data-name="${esc(c.label)}">Send</button> <button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">No codes yet.</td></tr>`}</table>
 
   ${costSection(d)}
   ${looksSection(d)}
@@ -314,8 +316,48 @@ document.addEventListener("submit", async (e) => {
   if (e.target.id !== "codeform") return;
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  try { const r = await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); await load(); if (r.code) navigator.clipboard?.writeText(r.code).catch(() => {}); } catch (err) { alert(err.message); }
+  try { const r = await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); await load(); if (r.code) sendBox(r.code, f.label || ""); } catch (err) { alert(err.message); }
 });
+// Send a code: email goes out from Make Plans; Text opens your phone's messages with it filled in; Copy for anywhere else.
+const inviteLink = (code) => `${location.origin}/makeplans?code=${encodeURIComponent(code)}`;
+const inviteText = (code, name) => `Hi${name ? ` ${name.split(/\s+/)[0]}` : ""}! Want to try Make Plans? It sets up a little planning app for your group.
+
+1. Open ${inviteLink(code)}
+2. Your code: ${code}
+3. Answer a few questions, about 10 minutes. Skip anything you like.
+
+You'll get an email when your app is ready.
+
+Rachel`;
+function sendBox(code, name) {
+  let d = document.getElementById("sendbox");
+  if (!d) { d = document.createElement("dialog"); d.id = "sendbox"; document.body.append(d); }
+  d.innerHTML = `<h3 style="margin:0 0 10px">Send ${esc(code)}</h3>
+    <div class="row" style="margin-bottom:8px"><input id="sbname" placeholder="Name" style="flex:1;min-width:120px"><input id="sbto" placeholder="Email or phone" style="flex:2;min-width:180px"></div>
+    <textarea id="sbmsg" style="min-height:190px;font:14px/1.45 system-ui,sans-serif"></textarea>
+    <div class="row" style="margin-top:10px"><button type="button" id="sbemail">Email</button><button type="button" id="sbtext">Text</button><button type="button" class="quiet" id="sbcopy">Copy</button><span style="flex:1"></span><button type="button" class="quiet" id="sbclose">Close</button></div>
+    <p id="sbnote" class="small muted" style="margin:8px 0 0"></p>`;
+  const nm = d.querySelector("#sbname"), to = d.querySelector("#sbto"), msg = d.querySelector("#sbmsg"), note = d.querySelector("#sbnote");
+  nm.value = name; msg.value = inviteText(code, name);
+  let edited = false;
+  msg.oninput = () => { edited = true; };
+  nm.oninput = () => { if (!edited) msg.value = inviteText(code, nm.value.trim()); };
+  const log = (via) => api(`admin/codes/${code}/send`, { method: "POST", body: JSON.stringify({ via, to: to.value.trim(), name: nm.value.trim(), message: msg.value }) });
+  d.querySelector("#sbemail").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Sending…";
+    try { await log("email"); note.textContent = `Emailed ${to.value.trim()}.`; b.textContent = "Sent"; load(); }
+    catch (err) { note.textContent = err.message; b.disabled = false; b.textContent = "Email"; }
+  };
+  d.querySelector("#sbtext").onclick = () => {
+    const phone = to.value.replace(/[^\d+]/g, "");
+    location.href = `sms:${phone}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(msg.value)}`;
+    log("text").then(load).catch(() => {});
+    note.textContent = "Opened your messages app. On a computer without one, use Copy.";
+  };
+  d.querySelector("#sbcopy").onclick = async () => { await navigator.clipboard.writeText(msg.value).catch(() => {}); note.textContent = "Copied."; };
+  d.querySelector("#sbclose").onclick = () => d.close();
+  d.showModal(); (name ? to : nm).focus();
+}
 let SHOW_ARCHIVED = false;
 // Collapsible sections remember open/closed (by their heading) across refreshes.
 const sectKey = (d) => "mp_sect_" + (d.querySelector("summary h2")?.firstChild?.textContent || "").trim();
@@ -346,6 +388,8 @@ document.addEventListener("click", async (e) => {
   if (cv) { try { await api(`admin/covers/${cv.dataset.cover}`, { method: "PATCH", body: JSON.stringify({ active: cv.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); } return; }
   const cd = e.target.closest("[data-coverdel]");
   if (cd && confirm("Delete this picture from the library?")) { try { await api(`admin/covers/${cd.dataset.coverdel}`, { method: "DELETE" }); load(); } catch (err) { alert(err.message); } return; }
+  const sd = e.target.closest("[data-send]");
+  if (sd) { sendBox(sd.dataset.send, sd.dataset.name || ""); return; }
   const er = e.target.closest("[data-err]");
   if (er) {
     let d = document.getElementById("errbox");
