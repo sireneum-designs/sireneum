@@ -538,6 +538,24 @@ export default async (req: Request) => {
         await putSub(s)
         return json({ ok: true })
       }
+      // Change the organizer's email. On a live app this relaunches it (reusing its site and database) so the app's
+      // organizer setting changes too: one deploy. The new address gets the "is ready" email.
+      const ow = route.match(/^admin\/owner\/([a-z0-9]+)$/)
+      if (m === "POST" && ow) {
+        const s = await getSub(ow[1]); if (!s) return err("Not found", 404)
+        const email = String((await req.json().catch(() => ({}))).email || "").trim().toLowerCase()
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("That email doesn't look right.", 400)
+        const before = s.answers?.owner?.email || ""
+        s.answers = { ...s.answers, owner: { ...(s.answers?.owner || {}), email } }
+        s.log.push(`organizer email ${before || "(none)"} → ${email}`)
+        if (s.status === "live") {
+          const r = await dispatch(s.id, `${origin(req)}/api/makeplans`)
+          if (!r.ok) { await putSub(s); return err(`Saved, but couldn't relaunch: ${r.error}`, 502) }
+          s.status = "launching"; s.log.push("relaunching to apply the new organizer email")
+        }
+        await putSub(s)
+        return json({ ok: true, relaunching: s.status === "launching" })
+      }
       const cp = route.match(/^admin\/copy\/([a-z0-9]+)$/)
       if (m === "POST" && cp) {
         const from = await getSub(cp[1]); if (!from) return err("Not found", 404)

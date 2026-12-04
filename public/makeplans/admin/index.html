@@ -258,6 +258,7 @@ async function load() {
       s.status !== "draft" ? `<button data-copy="${s.id}" title="Opens the answers in the questionnaire to check before drawing">Copy as new test</button>` : "",
       live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
       `<button data-archive="${s.id}" data-on="${s.archived ? 0 : 1}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>`,
+      s.status !== "draft" ? `<button data-owner="${s.id}" data-email="${esc(s.owner || "")}" data-live="${s.status === "live" ? 1 : 0}">Change organizer email</button>` : "",
       `<button data-export="${s.id}" data-name="${esc(s.name || "run")}">Download data</button>`,
       `<button data-log="${esc((s.log || []).join("\n"))}">Show log</button>`,
     ].filter(Boolean).join("");
@@ -383,6 +384,14 @@ document.addEventListener("click", async (e) => {
   const arc = e.target.closest("[data-archive]");
   if (arc) {
     try { await api(`admin/archive/${arc.dataset.archive}`, { method: "POST", body: JSON.stringify({ on: arc.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const ow = e.target.closest("[data-owner]");
+  if (ow) {
+    const email = prompt(`Organizer email${ow.dataset.live === "1" ? " (the app redeploys to apply it: one deploy, 15 credits)" : ""}:`, ow.dataset.email || "");
+    if (!email || email === ow.dataset.email) return;
+    try { const r = await api(`admin/owner/${ow.dataset.owner}`, { method: "POST", body: JSON.stringify({ email }) }); load(); if (r.relaunching) alert("Saved. Relaunching; the new address gets the link when it's done."); }
+    catch (err) { alert(err.message); }
     return;
   }
   const lg = e.target.closest("[data-log]");
