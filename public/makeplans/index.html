@@ -25,6 +25,9 @@
   section[data-step] { display: none; animation: in .25s ease; }
   section[data-step].here { display: block; }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  .tiles.two { grid-template-columns: 1fr 1fr; }
+  .tiles.two .tile { min-height: 170px; padding: 16px 12px; font-size: 17px; }
+  .tiles.two .tile small { font-size: 13px; line-height: 1.35; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 10px; }
   .tile { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 100px; padding: 10px 6px; border-radius: var(--r);
     border: 1.5px solid var(--line); background: var(--card); cursor: pointer; font: 500 14px/1.15 Inter, sans-serif; color: var(--ink); text-align: center; }
@@ -166,15 +169,21 @@
 
   <section data-step="who">
     <h2><span class="n">1</span>Your group</h2>
-    <p class="hint">Name it and pick a mark. We'll draw your group its own emblem after you send.</p>
+    <p class="hint">Name it and pick a mark.</p>
     <label class="f">Group name<input id="name" maxlength="40" placeholder="The Rivera Family" autocomplete="off"></label>
     <div class="emojis" id="emojis" role="group" aria-label="Mark"></div>
     <p class="sub">How many people?</p>
     <div class="tiles" id="size" data-one></div>
   </section>
 
+  <section data-step="setup">
+    <h2><span class="n">2</span>Your look</h2>
+    <p class="hint">Pick how you'd like your app's look made.</p>
+    <div class="tiles two" id="setup" data-one></div>
+  </section>
+
   <section data-step="feel">
-    <h2><span class="n">2</span>The feel</h2>
+    <h2><span class="n">3</span>The feel</h2>
     <p class="hint">Fill in any blanks you like, or skip this whole page: we'll create a look for you either way.</p>
     <div class="madlibs">
       <label class="blank"><span>When I imagine our time together, it feels…</span><textarea id="ml-0" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
@@ -194,7 +203,7 @@
   </section>
 
   <section data-step="look">
-    <h2><span class="n">3</span>The look</h2>
+    <h2><span class="n">4</span>The look</h2>
     <div class="phone" aria-hidden="true"><div class="ph" id="ph">
       <span class="k" id="ph-k">Our planner</span><span class="h">Hi, Sam</span>
       <div class="c"><span class="ic" data-ico="rooms"></span><span><b>Pick a bed</b>Lake week</span></div>
@@ -231,7 +240,7 @@
   </section>
 
   <section data-step="web">
-    <h2><span class="n">4</span>Web address</h2>
+    <h2><span class="n">5</span>Web address</h2>
     <p class="hint">Both work the same.</p>
     <div class="tiles wide" id="domain" data-one></div>
     <label class="f cond" id="domain-want" hidden>Address you'd like<input id="domainName" maxlength="60" placeholder="riverafamily.com" autocapitalize="off"></label>
@@ -239,7 +248,7 @@
   </section>
 
   <section data-step="first">
-    <h2><span class="n">5</span>First plan</h2>
+    <h2><span class="n">6</span>First plan</h2>
     <p class="hint">Skip any TBD details. You can add these later.</p>
     <label class="f">What<input id="evTitle" maxlength="80" placeholder="Lake week 2027"></label>
     <div class="row"><label class="f">From<input id="evStart" type="date"></label><label class="f">To<input id="evEnd" type="date"></label></div>
@@ -253,7 +262,7 @@
   </section>
 
   <section data-step="you">
-    <h2><span class="n">6</span>You</h2>
+    <h2><span class="n">7</span>You</h2>
     <p class="hint">You'll be the organizer. Add anyone else who should be one too.</p>
     <label class="f">Your name<input id="you" maxlength="40" autocomplete="name"></label>
     <label class="f">Your email<input id="email" type="email" inputmode="email" autocomplete="email"></label>

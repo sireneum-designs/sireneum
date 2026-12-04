@@ -14,7 +14,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix";
 
 const A = {
-  name: "", emblem: "leaf", size: "6-10",
+  name: "", emblem: "leaf", size: "6-10", setup: "",
   types: Object.keys(EVENT_TYPES), // every plan type, in every app (the "what you'll plan" screen is gone)
   tripSteps: ["lodging", "rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
@@ -32,11 +32,14 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["code", "who", "feel", "look", "web", "first", "you", "review", "survey", "sent"];
+const STEPS = ["code", "who", "setup", "feel", "look", "web", "first", "you", "review", "survey", "sent"];
 const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
-const visible = () => STEPS;
+// Quick setup skips the feel page (prompts and pictures).
+const visible = () => STEPS.filter((s) => s !== "feel" || A.setup !== "quick");
+const SETUPS = [["quick", "shuffle", "Quick setup", "A ready-made look in your colors. Skips the next page."],
+  ["custom", "pencil", "Custom look & feel", "A few fun prompts and pictures; we draw your look."]];
 
 // ---------- building the tiles ----------
 const tile = (key, ico, label, small, on) =>
@@ -45,6 +48,7 @@ const swatch = (c) => `<span class="chips3"><span style="background:${c.accent}"
 function draw() {
   $("emojis").innerHTML = EMBLEMS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emblem === e}" aria-label="${e}">${ic(e, 36)}</button>`).join("");
   $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
+  $("setup").innerHTML = SETUPS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.setup === k)).join("");
   const side = A.theme.mode === "dark" ? "dark" : "light";
   const STANDARD = ["sage", "ocean", "sand"];
   $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
@@ -98,6 +102,7 @@ const shownPalette = () => (A.theme.palette === "madlibs" ? customPalette(GRAYS)
 const handlers = {
   emojis: (k) => { A.emblem = k; },
   size: (k) => { A.size = k; },
+  setup: (k) => { A.setup = k; },
   steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
   extras: (k) => { A.features[k] = !A.features[k]; },
   palettes: (k) => { A.theme.palette = k; },
@@ -297,6 +302,7 @@ const need = {
     return "";
   },
   who: () => (A.name ? "" : "Give your group a name."),
+  setup: () => (A.setup ? "" : "Pick Quick setup or Custom look & feel."),
   // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
   look: () => {
     if (A.theme.palette === "madlibs") { const fill = surpriseWords(); setMadlibs(A.madlibs.map((w, i) => w || fill[i])); }
@@ -334,6 +340,7 @@ function summary() {
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
     ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
+    [A.setup === "quick" ? "shuffle" : "pencil", A.setup === "quick" ? "Quick setup: a ready-made look" : "Custom look & feel: drawn for you"],
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
   ];
   $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
@@ -341,8 +348,10 @@ function summary() {
 async function send() {
   $("err").textContent = "";
   A.theme.words = [...A.madlibs];
-  const answers = { ...A, invitees: goodInvitees() };
-  await uploadPics();
+  const quick = A.setup === "quick";
+  // Quick setup ignores anything typed on the feel page before switching.
+  const answers = { ...A, invitees: goodInvitees(), ...(quick ? { feel: ["", "", ""], pictures: 0 } : {}) };
+  if (!quick) await uploadPics();
   await post("submit", { answers, activeMs: Object.values(TIMES).reduce((x, y) => x + y, 0) + (Date.now() - stepStart) });
   store.del();
 }
@@ -386,6 +395,7 @@ async function resumeRun() {
   const merge = (to, from) => { for (const [k, v] of Object.entries(from || {})) to[k] = v && typeof v === "object" && !Array.isArray(v) && to[k] && typeof to[k] === "object" ? merge({ ...to[k] }, v) : v; return to; };
   merge(A, a);
   A.types = Object.keys(EVENT_TYPES);
+  if (!A.setup) A.setup = A.feel.some(Boolean) || d.pictures ? "custom" : ""; // runs from before the choice existed
   const val = (id, v) => { if ($(id) && v != null) $(id).value = v; };
   val("name", A.name); val("lookNote", A.lookNote);
   [0, 1, 2].forEach((i) => { val(`ml-${i}`, A.feel[i]); val(`mc-${i}`, A.madlibs[i]); });

@@ -144,7 +144,8 @@ async function kick(req: Request, payload: unknown) {
 async function startPlan(req: Request, s: Sub) {
   s.origin = origin(req); s.planStatus = "queued"; s.planJob = rand(24); s.planError = undefined; s.readyNotified = false
   await putSub(s)
-  if (await kick(req, { id: s.id, job: s.planJob, mode: "plan" })) return true
+  // Quick Setup: ready-made looks from the library, no AI drawing.
+  if (await kick(req, { id: s.id, job: s.planJob, mode: s.answers?.setup === "quick" ? "preset" : "plan" })) return true
   s.planStatus = "failed"; s.planError = "couldn't start the planning function"; await putSub(s)
   return false
 }
@@ -169,6 +170,11 @@ async function art(url: URL, admin: boolean) {
   if (!s || !KINDS3.includes(k) || !(n >= 1 && n <= 30)) return err("Not found", 404)
   const ext = url.searchParams.get("f") === "svg" ? "svg" : "png"
   const data = await store().get(`art/${s.id}/v${n}/${k}.${ext}`, { type: "arrayBuffer" })
+  if (!data && k === "scene") {
+    // Ready-made versions use a library picture as their scene.
+    const jpg = await store().get(`art/${s.id}/v${n}/scene.jpg`, { type: "arrayBuffer" })
+    if (jpg) return new Response(jpg, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=3600" } })
+  }
   if (!data) return err("Not found", 404)
   return new Response(data, { headers: { "content-type": ext === "svg" ? "image/svg+xml" : "image/png", "cache-control": "private, max-age=3600" } })
 }
@@ -272,7 +278,8 @@ async function launchData(req: Request, id: string) {
   for (const v of s.versions.filter(x => x.status === "done")) {
     const files: Record<string, string | null> = {}
     for (const k of KINDS3) { files[`${k}.svg`] = await b64(`art/${s.id}/v${v.n}/${k}.svg`); files[`${k}.png`] = await b64(`art/${s.id}/v${v.n}/${k}.png`) }
-    versions.push({ n: v.n, title: v.title, scale: v.scale, colors: v.colors, files })
+    files["photo.jpg"] = (v as any).cover ? await b64(`art/${s.id}/v${v.n}/scene.jpg`) : null
+    versions.push({ n: v.n, title: v.title, scale: v.scale, colors: v.colors, focus: (v as any).focus || null, files })
   }
   const pics = []
   for (let i = 0; i < s.pictures; i++) pics.push(await b64(`pics/${s.id}/${i}.jpg`))
@@ -285,6 +292,7 @@ async function launchData(req: Request, id: string) {
   return json({ id: s.id, answers: s.answers, chosen: s.chosen, versions, pictures: pics,
     plan: { pictures: s.plan?.pictures || [], colors: s.plan?.colors || null },
     cover: await coverFor(s),
+    site: { netlify: s.site?.netlify || null, neon: s.site?.neon || null }, // reused by a relaunch
     beta: { collector: `${origin(req)}/api/makeplans/beta`, site, key } })
 }
 async function launched(req: Request, id: string, body: any) {
@@ -493,7 +501,7 @@ export default async (req: Request) => {
         const s = await getSub(ad[1]); if (!s) return err("Not found", 404)
         if (s.planStatus === "queued" || s.planStatus === "planning") return err("Still planning.", 409)
         // No plan yet (or it failed): plan again, which draws 3. Otherwise draw one more from the plan.
-        if (s.planStatus !== "done") return (await startPlan(req, s)) ? json({ ok: true, planning: true }) : err("Couldn't start planning.", 502)
+        if (s.planStatus !== "done" || s.answers?.setup === "quick") return (await startPlan(req, s)) ? json({ ok: true, planning: true }) : err("Couldn't start planning.", 502)
         const n = await redraw(req, s)
         return n ? json({ n }) : err("Couldn't start drawing.", 502)
       }

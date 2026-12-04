@@ -10,6 +10,9 @@ import { planVersions, drawVersion, type Usage } from "../makeplans/draw.mts"
 import { recordCost, type CostEntry } from "../makeplans/cost.mts"
 import { getLooks, getLookStats, countLook, proposeLook, getCovers } from "../makeplans/library.mts"
 import { notifySireneum } from "../makeplans/mail.mts"
+import { presetColors, badgeSvg, stickerSvg, scaleLine } from "../makeplans/preset.mts"
+import { sanitizeSvg, renderPng } from "../makeplans/art.mts"
+import { BOXES } from "../makeplans/draw.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
 
 const store = () => getStore({ name: "makeplans", consistency: "strong" })
@@ -58,6 +61,42 @@ export default async (req: Request) => {
   const kick = (s: any, payload: unknown) => fetch(`${site(s)}/.netlify/functions/makeplans-draw-background`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
   }).then(r => r.status < 400).catch(() => false)
+
+  // ---------- quick setup: 3 ready-made versions from the cover library, no AI drawing ----------
+  if (mode === "preset") {
+    const s = await load()
+    if (!s || s.planJob !== job || s.planStatus !== "queued") return
+    s.planStatus = "planning"; s.planJob = null; await save(s)
+    try {
+      const covers = (await getCovers()).filter(c => c.active).sort(() => Math.random() - 0.5)
+      if (!covers.length) throw new Error("the cover library is empty")
+      const c = presetColors(s.answers), emblem = s.answers?.emblem || "leaf"
+      const used = new Set((s.versions || []).map((v: any) => v.cover))
+      const picks = [...covers.filter(x => !used.has(x.key)), ...covers].slice(0, 3)
+      const now = await load(); now.versions = now.versions || []
+      for (const cover of picks) {
+        const n = now.versions.length + 1
+        const badge = sanitizeSvg(badgeSvg(s.answers?.name, emblem, c), BOXES.badge), sticker = sanitizeSvg(stickerSvg(emblem, c), BOXES.sticker)
+        await store().set(`art/${id}/v${n}/badge.svg`, badge)
+        await store().set(`art/${id}/v${n}/badge.png`, new Uint8Array(await renderPng(badge, 660)).buffer as ArrayBuffer)
+        await store().set(`art/${id}/v${n}/sticker.svg`, sticker)
+        await store().set(`art/${id}/v${n}/sticker.png`, new Uint8Array(await renderPng(sticker, 600)).buffer as ArrayBuffer)
+        const jpg = await store().get(`covers/${cover.key}.jpg`, { type: "arrayBuffer" })
+        if (jpg) await store().set(`art/${id}/v${n}/scene.jpg`, jpg)
+        now.versions.push({ n, status: "done", look: "ready-made", title: cover.title, concept: `Ready-made: ${cover.title}`, scale: scaleLine(), colors: c,
+          cover: cover.key, focus: { x: cover.focus_x, y: cover.focus_y }, doneAt: new Date().toISOString() })
+      }
+      now.planStatus = "done"; now.plan = { quick: true, pictures: [], directions: [] }
+      await save(now)
+    } catch (e) {
+      const error = String((e as Error)?.message || e).slice(0, 300)
+      const now = await load(); now.planStatus = "failed"; now.planError = error; await save(now)
+      mailed("quick setup failed"); await notifySireneum(`Quick setup failed: ${s.answers?.name || "(unnamed)"}`, `${error}\n\nRun ${id}`)
+      return
+    }
+    await readyCheck()
+    return
+  }
 
   // ---------- plan ----------
   if (mode === "plan") {
@@ -119,7 +158,10 @@ export default async (req: Request) => {
     mailed("drawing failed"); await notifySireneum(`Drawing failed: ${s.answers?.name || "(unnamed)"} v${n}`,
       `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
   }
+  await readyCheck()
+  }
   // When the last one finishes: one email with the review & launch link.
+  async function readyCheck() {
   const now = await load()
   if (now.status === "submitted" && !now.readyNotified && now.versions.every(finished)) {
     now.readyNotified = true; await save(now)
