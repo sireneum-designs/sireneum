@@ -178,7 +178,8 @@ THE LOOK: ${L.name}
 - ${c}
 - No gradients, no photo-realism, no drop shadows.
 ${L.sketch ? `- Put this filter in <defs> and apply filter="url(#sk)" to the main drawing group for a hand-drawn wobble: ${SKETCH}` : `- Crisp shapes: no sketch filter.`}
-- Only these SVG elements: g, path, circle, ellipse, rect, line, polyline, polygon, text, tspan, textPath, defs, filter and its fe* primitives, clipPath, use. No images, no <style>, no scripts, no links, no external fonts.
+- Only these SVG elements: g, path, circle, ellipse, rect, line, polyline, polygon, text, tspan, textPath, defs, filter and its fe* primitives, clipPath, pattern, symbol, use.
+- Keep each piece compact: at most about 150 elements and 12,000 characters. Texture (hatching, dots, grain, mosaic, marbling bands) is defined ONCE as a <pattern> or <symbol> and reused with fill="url(#id)" or <use>; never hundreds of separate strokes. All four pieces must fit in one answer. No images, no <style>, no scripts, no links, no external fonts.
 - Lettering: font-family="Archivo Black", uppercase. Keep every letter inside the canvas.
 
 CONTENT RULES
@@ -315,7 +316,7 @@ async function claude(system: string, messages: unknown[], tool: { name: string 
     body: JSON.stringify({
       // Faster model by default: the most capable one overcomplicated the drawings. MAKEPLANS_MODEL overrides.
       model: MODEL(),
-      max_tokens: 16000,
+      max_tokens: 24000,
       system,
       tools: [tool],
       // Some models don't allow forcing a tool, so it's requested in the prompt instead.
@@ -384,7 +385,13 @@ export async function drawVersion(a: Answers, opts: { direction: Direction, colo
     { type: "text", text: brief(a, opts.direction, opts.cast) },
   ]
   const usage = opts.usage || []
-  let one = await claude(system, [{ role: "user", content: first }], TOOL, "first pass", usage)
+  // If the answer ran out of room (too much detail), try once more asking for a simpler set.
+  let one
+  try { one = await claude(system, [{ role: "user", content: first }], TOOL, "first pass", usage) } catch (e) {
+    if (!/max_tokens|no deliver_drawings/.test(String((e as Error).message))) throw e
+    first.push({ type: "text", text: "Your last attempt ran out of room before finishing. Keep every piece much simpler this time: at most about 80 elements each, texture only as one <pattern> reused, short paths." } as any)
+    one = await claude(system, [{ role: "user", content: first }], TOOL, "first pass (simpler)", usage)
+  }
   let draft: Drawn
   try { draft = await finish(one.input, opts.colors) } catch (e) {
     // One retry: say what was wrong (usually a piece came back empty or cut off) and ask for the full set again.
