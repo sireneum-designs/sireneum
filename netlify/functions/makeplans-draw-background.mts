@@ -10,7 +10,7 @@ import { planVersions, drawVersion, type Usage } from "../makeplans/draw.mts"
 import { recordCost, type CostEntry } from "../makeplans/cost.mts"
 import { getLooks, getLookStats, countLook, proposeLook, getCovers } from "../makeplans/library.mts"
 import { notifySireneum } from "../makeplans/mail.mts"
-import { presetColors, badgeSvg, stickerSvg, scaleLine } from "../makeplans/preset.mts"
+import { presetColors, badgeSvg, stickerSvg, scaleLine, captions, distinctCovers } from "../makeplans/preset.mts"
 import { sanitizeSvg, renderPng } from "../makeplans/art.mts"
 import { BOXES } from "../makeplans/draw.mts"
 import { PALETTES } from "../../public/makeplans/themes.js"
@@ -68,15 +68,18 @@ export default async (req: Request) => {
     if (!s || s.planJob !== job || s.planStatus !== "queued") return
     s.planStatus = "planning"; s.planJob = null; await save(s)
     try {
-      const covers = (await getCovers()).filter(c => c.active).sort(() => Math.random() - 0.5)
+      const covers = (await getCovers()).filter(c => c.active)
       if (!covers.length) throw new Error("the cover library is empty")
-      const c = presetColors(s.answers), emblem = s.answers?.emblem || "leaf"
-      const used = new Set((s.versions || []).map((v: any) => v.cover))
-      const picks = [...covers.filter(x => !used.has(x.key)), ...covers].slice(0, 3)
+      const emblem = s.answers?.emblem || "leaf"
+      const used = new Set<string>((s.versions || []).map((v: any) => v.cover))
+      // Three versions that differ in every part: cover (least alike), seal style, sticker style and caption, color variation.
+      const picks = distinctCovers(covers as any[], used, 3), caps = captions()
       const now = await load(); now.versions = now.versions || []
-      for (const cover of picks) {
-        const n = now.versions.length + 1
-        const badge = sanitizeSvg(badgeSvg(s.answers?.name, emblem, c), BOXES.badge), sticker = sanitizeSvg(stickerSvg(emblem, c), BOXES.sticker)
+      const styles = [0, 1, 2].sort(() => Math.random() - 0.5)
+      for (const [i, cover] of picks.entries()) {
+        const n = now.versions.length + 1, c = presetColors(s.answers, i)
+        const badge = sanitizeSvg(badgeSvg(s.answers?.name, emblem, c, styles[i]), BOXES.badge)
+        const sticker = sanitizeSvg(stickerSvg(emblem, c, (styles[i] + 1) % 3, caps[i]), BOXES.sticker)
         await store().set(`art/${id}/v${n}/badge.svg`, badge)
         await store().set(`art/${id}/v${n}/badge.png`, new Uint8Array(await renderPng(badge, 660)).buffer as ArrayBuffer)
         await store().set(`art/${id}/v${n}/sticker.svg`, sticker)
