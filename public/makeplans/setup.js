@@ -32,7 +32,7 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["code", "who", "feel", "trip", "look", "web", "first", "you", "review", "survey", "sent"];
+const STEPS = ["code", "who", "feel", "look", "web", "first", "you", "review", "survey", "sent"];
 const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
@@ -45,9 +45,6 @@ const swatch = (c) => `<span class="chips3"><span style="background:${c.accent}"
 function draw() {
   $("emojis").innerHTML = EMBLEMS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emblem === e}" aria-label="${e}">${ic(e, 36)}</button>`).join("");
   $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
-  $("steps").innerHTML = Object.entries(TRIP_STEPS).filter(([k]) => k !== "who")
-    .map(([k, s]) => tile(k, k, s.label, "", A.tripSteps.includes(k))).join("");
-  $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
   const side = A.theme.mode === "dark" ? "dark" : "light";
   const STANDARD = ["sage", "ocean", "sand"];
   $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
@@ -325,7 +322,6 @@ function summary() {
   const rows = [
     [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
     ...(A.feel.some(Boolean) || A.pictures ? [["sun", [A.feel.filter(Boolean).map(esc).join(" · "), A.pictures && `${A.pictures} picture${A.pictures > 1 ? "s" : ""}`].filter(Boolean).join(" · ")]] : []),
-    ["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"],
     ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
     ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
@@ -401,7 +397,7 @@ async function resumeRun() {
   picSig = PICS.map((b) => (b ? b.size : 0)).join(",");
   $("agree").checked = true;
   drawPeople(); draw(); preview();
-  const list = visible(), i = list.indexOf({ draw: "review", what: "feel" }[d.lastStep] || d.lastStep);
+  const list = visible(), i = list.indexOf({ draw: "review", what: "feel", trip: "look" }[d.lastStep] || d.lastStep);
   at = i > 0 ? i : list.indexOf("who");
   show();
   const note = document.createElement("p");
