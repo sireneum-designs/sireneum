@@ -28,6 +28,30 @@
   .count { font-size: 14px; font-weight: 400; }
   button.danger { color: var(--bad); border-color: currentColor; }
   tr.archived { opacity: .55; }
+  table.runs { overflow: visible; }
+  table.runs td { vertical-align: middle; padding: 12px 10px; }
+  table.runs .num { font: 600 15px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); width: 1%; white-space: nowrap; }
+  table.runs .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table.runs .clip { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.runs .felt { font-weight: 600; }
+  table.runs .vers { gap: 6px; max-width: 300px; }
+  table.runs .ver { width: 40px; height: 40px; border-radius: 6px; }
+  table.runs .ver img { width: 34px; height: 34px; }
+  table.runs .ver svg { width: 18px; height: 18px; }
+  table.runs .ver .n { top: -6px; left: -6px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; border-radius: 8px; }
+  table.runs .ver.wait { font-size: 0; }
+  table.runs .acts { white-space: nowrap; text-align: right; width: 1%; }
+  .btn.sm { padding: 6px 12px; font-size: 13px; }
+  details.pop { position: relative; display: inline-block; }
+  details.pop > summary { list-style: none; cursor: pointer; }
+  details.pop > summary::-webkit-details-marker { display: none; }
+  details.pop:not(.menu) > summary { text-decoration: underline dotted; text-underline-offset: 3px; }
+  details.menu > summary { padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); letter-spacing: 1px; margin-left: 6px; }
+  .pop-panel { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.08); padding: 10px 12px; min-width: 240px; text-align: left; white-space: normal; }
+  details.menu .pop-panel { left: auto; right: 0; min-width: 190px; padding: 6px; display: grid; }
+  details.menu .pop-panel button { background: none; border: 0; text-align: left; padding: 8px 10px; border-radius: 6px; color: var(--ink); font-size: 14px; cursor: pointer; }
+  details.menu .pop-panel button:hover { background: #F3EFE6; }
+  details.menu .pop-panel button.bad { color: var(--bad); }
   .cost { font-size: 12px; line-height: 1.5; min-width: 190px; }
   .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
   /* One tile per drawn version: number in the corner; a failed one opens its error */
@@ -129,7 +153,7 @@ async function toJpeg(file) {
 }
 
 // ---------- costs ----------
-const usd = (n) => (n >= 1 ? `$${n.toFixed(2)}` : n > 0 ? `${(n * 100).toFixed(n < 0.1 ? 2 : 1)}¢` : "$0");
+const usd = (n) => (n >= 0.01 ? `$${n.toFixed(2)}` : n > 0 ? "<$0.01" : "$0");
 const num = (n, d = 1) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
 function costCell(c) {
   if (!c) return "–";
@@ -210,28 +234,35 @@ async function load() {
   ${coversSection(d)}
 
   <h2>Setup runs <label class="muted count" style="margin-left:auto"><input type="checkbox" id="showArchived" ${SHOW_ARCHIVED ? "checked" : ""}> show archived (${d.subs.filter((s) => s.archived).length})</label></h2>
-  <table><tr><th>Group</th><th>Status</th><th>Setup</th><th>Drawings</th><th>Cost</th><th>Their take</th><th></th></tr>
+  <table class="runs"><tr><th>Run</th><th>Group</th><th>Status</th><th>Drawings</th><th>Time</th><th>Cost</th><th>Their take</th><th></th></tr>
   ${d.subs.filter((s) => SHOW_ARCHIVED || !s.archived).sort((a, b) => (b.num || 0) - (a.num || 0)).map((s) => {
     const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
-    const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} ${mins(v)}`).join(", ");
+    const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1])[0];
     const art = (n, k) => `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}`;
+    const live = s.site?.betaSite && (s.status === "live" || s.site?.url);
+    const primary = s.approve ? `<a class="btn sm" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review"}</a>` : "";
+    const menu = [
+      s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
+      s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
+      s.status !== "draft" ? `<button data-copy="${s.id}" data-name="${esc(s.name || "")}">Copy as new test</button>` : "",
+      live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
+      `<button data-archive="${s.id}" data-on="${s.archived ? 0 : 1}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>`,
+      `<button data-export="${s.id}" data-name="${esc(s.name || "run")}">Download data</button>`,
+      `<button data-log="${esc((s.log || []).join("\n"))}">Show log</button>`,
+    ].filter(Boolean).join("");
     return `<tr class="${s.archived ? "archived" : ""}">
-      <td><span class="muted">Run #${String(s.num || "?").padStart(3, "0")}</span><br><b>${esc(s.name || "(no name yet)")}</b><br><span class="muted">${esc(s.owner || "")}<br>code ${esc(s.code)} · ${when(s.created)}</span></td>
-      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.archived ? ` <span class="pill draft">archived</span>` : ""}${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.status === "draft" ? `<br><span class="muted">at: ${esc(s.lastStep || "start")}</span>` : ""}
-        ${s.site?.url ? `<br><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a>` : ""}${s.site?.error ? `<br><span class="bad">${esc(s.site.error)}</span>` : ""}</td>
-      <td>${mins(total)} active<br><span class="muted">slowest: ${esc(slow || "–")}</span></td>
-      <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : "–")}</div></td>
-      <td>${costCell(s.cost)}</td>
-      <td>${s.survey ? `felt <b>${esc(s.survey.felt || "?")}</b><br><span class="quote">${esc(s.survey.text)}</span>` : "–"}</td>
-      <td>${s.approve ? `<a class="btn" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review &amp; launch"}</a>` : ""}
-        ${s.status !== "live" && s.status !== "launching" ? `<button class="quiet" data-draw="${s.id}" style="margin-top:6px">Draw a version</button>` : ""}
-        ${s.status === "launching" ? `<button class="quiet" data-relaunch="${s.id}" style="margin-top:6px" title="If the launch never reported back">Launch again</button>` : ""}
-        ${s.status !== "draft" ? `<button class="quiet" data-copy="${s.id}" data-name="${esc(s.name || "")}" style="margin-top:6px" title="Same answers and pictures, drawn again from scratch">Copy as new test</button>` : ""}
-        ${s.site?.betaSite && (s.status === "live" || s.site?.url) ? `<button class="quiet ${s.site?.paused ? "" : "danger"}" data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" style="margin-top:6px" title="Stops the app for everyone within about a minute; data is kept">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : ""}
-        <button class="quiet" data-archive="${s.id}" data-on="${s.archived ? 0 : 1}" style="margin-top:6px" title="${s.status === "launching" ? "Also stops the launch" : "Hide from this list"}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>
-        <button class="quiet" data-export="${s.id}" data-name="${esc(s.name || "run")}" style="margin-top:6px">Download</button>
-        <details><summary class="muted">log</summary><div class="muted quote">${esc((s.log || []).join("\n"))}</div></details></td></tr>`;
-  }).join("") || `<tr><td colspan="7" class="muted">No runs yet.</td></tr>`}</table>
+      <td class="num">${String(s.num || "–").padStart(3, "0")}</td>
+      <td><b>${esc(s.name || "(no name yet)")}</b><div class="sub">${esc(s.owner || "")}</div><div class="sub">${esc(s.code)} · ${when(s.created)}</div></td>
+      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.archived ? ` <span class="pill draft">archived</span>` : ""}
+        ${s.status === "draft" ? `<div class="sub">at ${esc(s.lastStep || "start")}</div>` : ""}
+        ${s.site?.url ? `<div class="sub"><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a></div>` : ""}
+        ${s.site?.error ? `<div class="sub bad" title="${esc(s.site.error)}">launch error</div>` : ""}</td>
+      <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : `<span class="sub">–</span>`)}</div></td>
+      <td>${mins(total)}${slow ? `<div class="sub">most: ${esc(slow[0])}</div>` : ""}</td>
+      <td>${s.cost ? `<details class="pop"><summary>${usd(s.cost.usd)}</summary><div class="pop-panel">${costCell(s.cost)}</div></details>` : "–"}</td>
+      <td>${s.survey ? `<span class="felt">${esc(s.survey.felt || "?")}</span>${s.survey.text ? `<div class="sub clip" title="${esc(s.survey.text)}">${esc(s.survey.text)}</div>` : ""}` : `<span class="sub">–</span>`}</td>
+      <td class="acts">${primary}<details class="pop menu"><summary aria-label="More">•••</summary><div class="pop-panel">${menu}</div></details></td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted">No runs yet.</td></tr>`}</table>
 
   <h2>Live apps: latest daily counts</h2>
   <div class="grid">${Object.values(latestUsage).map((u) => `<div class="card"><b>${esc(u.app)}</b> <span class="muted">${esc(u.day)}</span>
@@ -279,6 +310,9 @@ const sectKey = (d) => "mp_sect_" + (d.querySelector("summary h2")?.firstChild?.
 document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("sect")) sessionStorage.setItem(sectKey(e.target), e.target.open ? "1" : "0"); }, true);
 function restoreSects() { for (const d of document.querySelectorAll("details.sect")) { const v = sessionStorage.getItem(sectKey(d)); if (v) d.open = v === "1"; } }
 document.addEventListener("change", (e) => { if (e.target.id === "showArchived") { SHOW_ARCHIVED = e.target.checked; load(); } });
+document.addEventListener("click", (e) => {
+  for (const m of document.querySelectorAll("details.pop[open]")) if (!m.contains(e.target) || e.target.closest(".pop-panel button")) m.open = false;
+}, true);
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
@@ -340,6 +374,8 @@ document.addEventListener("click", async (e) => {
     try { await api(`admin/archive/${arc.dataset.archive}`, { method: "POST", body: JSON.stringify({ on: arc.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); }
     return;
   }
+  const lg = e.target.closest("[data-log]");
+  if (lg) { alert(lg.dataset.log || "(empty)"); return; }
   const cpy = e.target.closest("[data-copy]");
   if (cpy) {
     const name = prompt("Name for the new test (same answers and pictures; new drawings):", cpy.dataset.name ? `${cpy.dataset.name} 2` : "");
