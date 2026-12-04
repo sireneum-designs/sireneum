@@ -12,6 +12,7 @@
   main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 80px; }
   h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 30px 0 10px; letter-spacing: .02em; }
   .small { font-size: 12px; }
+  .cl-item { padding: 3px 0 3px 12px; border-left: 2px solid var(--line); margin: 2px 0; font-size: 14px; }
   .muted { color: var(--muted); } .bad { color: var(--bad); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -105,6 +106,30 @@ const WARN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke
 // The planning step (sorting pictures, choosing 3 directions) shows as its own tile while it runs or if it failed.
 // ---------- looks & covers ----------
 let LOOKS_CACHE = [];
+// ---------- app versions ----------
+let LATEST = null;
+const appVer = (s) => s.site?.version || "1.0.0"; // apps launched before versions were tracked run 1.0.0
+const vnum = (v) => String(v || "0").split(".").map((n) => Number(n) || 0);
+const older = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+const behind = (s) => Boolean(LATEST) && older(appVer(s), LATEST);
+function mdLite(md) {
+  return md.split("\n").map((l) => {
+    if (/^#\s/.test(l)) return "";
+    if (/^##\s/.test(l)) return `<h3 style="margin:14px 0 4px">${esc(l.replace(/^##\s+/, ""))}</h3>`;
+    if (/^-\s/.test(l)) return `<div class="cl-item">${esc(l.replace(/^-\s+/, ""))}</div>`;
+    return l.trim() ? `<p class="muted small" style="margin:4px 0">${esc(l)}</p>` : "";
+  }).join("");
+}
+function versionsSection(d) {
+  LATEST = d.versions?.latest || null;
+  const live = d.subs.filter((s) => s.status === "live" && !s.archived);
+  const old = live.filter(behind);
+  return `<details class="sect"><summary><h2>App versions <span class="muted count">latest v${esc(LATEST || "?")} · ${live.length} live${old.length ? ` · ${old.length} behind` : ""}</span></h2></summary>
+    <table style="margin-top:6px"><tr><th>App</th><th>Version</th><th></th></tr>
+    ${live.map((s) => `<tr><td>${esc(s.name)}</td><td>v${esc(appVer(s))}</td><td>${behind(s) ? `<button data-update="${s.id}">Update to v${esc(LATEST)}</button>` : `<span class="muted small">current</span>`}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No live apps.</td></tr>`}</table>
+    <div class="card" style="margin-top:10px">${d.versions?.changelog ? mdLite(d.versions.changelog) : `<p class="muted">Changelog not reachable.</p>`}</div>
+  </details>`;
+}
 function looksSection(d) {
   LOOKS_CACHE = d.looks || [];
   const st = d.lookStats || {};
@@ -240,6 +265,7 @@ async function load() {
     <td class="muted small">${(c.sent || []).slice(-1).map((x) => `${x.via === "text" ? "Texted" : "Emailed"} ${esc(x.to)} · ${when(x.at)}`).join("")}</td>
     <td style="white-space:nowrap"><button data-send="${esc(c.code)}" data-name="${esc(c.label)}">Send</button> <button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">No codes yet.</td></tr>`}</table>
 
+  ${versionsSection(d)}
   ${costSection(d)}
   ${looksSection(d)}
   ${coversSection(d)}
@@ -257,6 +283,7 @@ async function load() {
     const menu = [
       s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
       s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
+      s.status === "live" && behind(s) ? `<button data-update="${s.id}">Update to v${esc(LATEST)}</button>` : "",
       s.status !== "draft" ? `<button data-copy="${s.id}" title="Opens the answers in the questionnaire to check before drawing">Copy as new test</button>` : "",
       live ? `<button data-view="${s.id}">View app (if allowed)</button>` : "",
       live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
@@ -271,6 +298,7 @@ async function load() {
       <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.archived ? ` <span class="pill draft">archived</span>` : ""}
         ${s.status === "draft" ? `<div class="sub">${s.copyOf ? `copy of ${String(s.copyOf).padStart(3, "0")}, ` : ""}at ${esc(s.lastStep || "start")}</div>` : ""}
         ${s.site?.url ? `<div class="sub"><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a></div>` : ""}
+        ${s.status === "live" ? `<div class="sub">v${esc(appVer(s))}${behind(s) ? ` <span class="pill submitted">update</span>` : ""}</div>` : ""}
         ${s.site?.error ? `<div class="sub bad" title="${esc(s.site.error)}">launch error</div>` : ""}</td>
       <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : `<span class="sub">–</span>`)}</div></td>
       <td>${mins(total)}${slow ? `<div class="sub">most: ${esc(slow[0])}</div>` : ""}</td>
@@ -454,6 +482,13 @@ document.addEventListener("click", async (e) => {
     const tab = window.open("about:blank", "_blank");
     try { const r = await api(`admin/copy/${cpy.dataset.copy}`, { method: "POST", body: "{}" }); if (tab) tab.location = r.url; else location.href = r.url; load(); }
     catch (err) { tab?.close(); alert(err.message); }
+    return;
+  }
+  const ud = e.target.closest("[data-update]");
+  if (ud && confirm(`Update this app to v${LATEST}? One deploy, 15 Netlify credits. Its people, plans and settings stay; it's briefly unavailable while it deploys.`)) {
+    ud.disabled = true;
+    try { await api(`admin/update/${ud.dataset.update}`, { method: "POST" }); ud.textContent = "Updating… (refresh in ~5 min)"; }
+    catch (err) { alert(err.message); ud.disabled = false; }
     return;
   }
   const rl = e.target.closest("[data-relaunch]");

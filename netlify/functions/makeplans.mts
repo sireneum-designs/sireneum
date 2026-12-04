@@ -61,7 +61,7 @@ export type Sub = {
   steps: Record<string, number>, lastStep: string,
   versions: Version[], chosen: number, survey?: { felt?: string, text?: string, at: string },
   timing?: { startedAt?: string, submittedAt?: string, activeMs?: number },
-  approveToken?: string, site?: { url?: string, netlify?: string, neon?: string, betaSite?: string, error?: string, paused?: boolean }, log: string[],
+  approveToken?: string, site?: { url?: string, netlify?: string, neon?: string, betaSite?: string, error?: string, paused?: boolean, version?: string, build?: string }, log: string[], updating?: string,
   origin?: string, plan?: any, planStatus?: string, planJob?: string | null, planError?: string, readyNotified?: boolean,
 }
 const getSub = (id: string) => store().get(`subs/${id}.json`, { type: "json" }) as Promise<Sub | null>
@@ -315,8 +315,14 @@ async function launched(req: Request, id: string, body: any) {
     { kind: "email", count: body.ok ? 2 : 1, note: body.ok ? "app ready + notice" : "launch failed notice", at },
   ])
   if (body.ok) {
-    s.status = "live"; s.site = { ...s.site, url: String(body.url || "") }
-    s.log.push(`live at ${s.site.url}`)
+    s.status = "live"; s.site = { ...s.site, url: String(body.url || ""), ...(body.version ? { version: String(body.version).slice(0, 20), build: String(body.build || "").slice(0, 12) } : {}) }
+    s.log.push(`live at ${s.site.url}${body.version ? ` (v${body.version})` : ""}`)
+    // An update (admin → Update app): no "your app is ready" email to the organizer, just a note to Sireneum.
+    if (s.updating) {
+      delete s.updating; await putSub(s)
+      await notify(`${s.answers.name} updated to v${s.site.version || "?"}`, s.site.url || "")
+      return json({ ok: true })
+    }
     await putSub(s)
     const a = s.answers
     await mail(a.owner?.email || "", `${a.name} is ready`, [
@@ -328,12 +334,31 @@ async function launched(req: Request, id: string, body: any) {
       `Sireneum`,
     ].join("\n"))
     await notify(`${a.name} is live`, `${s.site.url}\nOwner: ${a.owner?.email}`)
+  } else if (s.updating) {
+    // A failed update leaves the old version running.
+    delete s.updating; s.status = "live"; s.log.push(`update failed: ${String(body.error || "unknown").slice(0, 300)}`); await putSub(s)
+    await notify(`Update failed: ${s.answers.name}`, `${String(body.error || "unknown").slice(0, 500)}\nThe app keeps running its old version.`)
   } else {
     s.status = "failed"; s.site = { ...s.site, error: String(body.error || "unknown").slice(0, 500) }
     s.log.push(`launch failed: ${s.site.error}`); await putSub(s)
     await notify(`Launch failed: ${s.answers.name}`, `${s.site.error}\nRetry from ${origin(req)}/makeplans/admin/`)
   }
   return json({ ok: true })
+}
+
+// ---------- app versions: the template's CHANGELOG.md (private repo, read with the launcher's token; cached an hour) ----------
+async function appVersions(): Promise<{ latest: string | null, changelog: string }> {
+  const c = await store().get("meta/changelog.json", { type: "json" }) as any
+  if (c && Date.now() - c.at < 3600_000) return { latest: c.latest, changelog: c.changelog }
+  const token = env("GITHUB_DISPATCH_TOKEN"), repo = env("LAUNCH_REPO") || "sireneum-designs/group-planner"
+  const r = await fetch(`https://api.github.com/repos/${repo}/contents/CHANGELOG.md`, {
+    headers: { accept: "application/vnd.github.raw+json", "user-agent": "sireneum-makeplans", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  }).catch(() => null)
+  if (!r?.ok) return { latest: c?.latest || null, changelog: c?.changelog || "" }
+  const changelog = (await r.text()).slice(0, 60_000)
+  const latest = changelog.match(/^##\s+(\d+\.\d+\.\d+)/m)?.[1] || null
+  await store().setJSON("meta/changelog.json", { at: Date.now(), latest, changelog })
+  return { latest, changelog }
 }
 
 // ---------- reports from beta apps ----------
@@ -387,6 +412,11 @@ async function report(req: Request, kind: string) {
     const sub = await getSub(rec.subId)
     const picked = sub?.versions.filter(v => v.status === "done")[Number(data.value)]
     await countLook(picked?.look, "picked").catch(() => {})
+  }
+  // Apps report their version with the weekly counts: keep the run's record current.
+  if (kind === "usage" && data.version && rec.subId) {
+    const sub = await getSub(rec.subId)
+    if (sub && sub.site?.version !== data.version) { sub.site = { ...sub.site, version: String(data.version).slice(0, 20) }; await putSub(sub) }
   }
   if (kind === "feedback") await notify(`Feedback from ${rec.name}`, `${data.text}\n\n(${data.role || "member"} · page ${data.page || "?"})`)
   if (kind === "survey") await notify(`After-event survey: ${rec.name}`, `Helped: ${data.helped}\nMissing: ${data.missing}\nWould pay $99: ${data.pay}`)
@@ -445,7 +475,7 @@ async function overview(req: Request) {
   for (const u of uses) u.x.cost.outOfPocketMonth = shareOf(u.now, total, oop)
   const portfolio = { month: thisMonth, total, value: valueOf(total), outOfPocket: oop,
     neonMaxPct: Math.max(0, ...uses.map(u => u.x.cost.neon?.thisMonth?.pctCompute || 0)) }
-  return json({ codes, subs, inbox, usage, rates: RATES, portfolio, neonKey: Boolean(process.env.NEON_API_KEY),
+  return json({ codes, subs, inbox, usage, rates: RATES, portfolio, versions: await appVersions(), neonKey: Boolean(process.env.NEON_API_KEY),
     looks: await getLooks(), lookStats: await getLookStats(), covers: await getCovers(origin(req)) })
 }
 async function saveCode(body: any) {
@@ -606,6 +636,16 @@ export default async (req: Request) => {
       if (m === "POST" && cp) {
         const from = await getSub(cp[1]); if (!from) return err("Not found", 404)
         return await copyRun(req, from, (await req.json().catch(() => ({}))).name)
+      }
+      // Update a live app to the latest version: relaunch on its own site and database (one deploy, 15 credits).
+      const up = route.match(/^admin\/update\/([a-z0-9]+)$/)
+      if (m === "POST" && up) {
+        const s = await getSub(up[1]); if (!s) return err("Not found", 404)
+        if (s.status !== "live") return err("Only a live app can be updated.", 409)
+        const r = await dispatch(s.id, `${origin(req)}/api/makeplans`); if (!r.ok) return err(r.error || "failed", 502)
+        const latest = (await appVersions()).latest
+        s.status = "launching"; s.updating = latest || "latest"; s.log.push(`updating v${s.site?.version || "1.0.0"} → v${latest || "latest"}`)
+        await putSub(s); return json({ ok: true })
       }
       const re = route.match(/^admin\/relaunch\/([a-z0-9]+)$/)
       if (m === "POST" && re) {
