@@ -1,8 +1,10 @@
-// Setup questionnaire: tap-through screens → one JSON answer set, sent with Netlify Forms (form "planner-setup").
-// The answers JSON is exactly what tools/configure.mjs reads. themes.js and shared.js are copied in from ../public at deploy.
+// Setup questionnaire: tap-through screens → one JSON answer set, sent to sireneum.com's makeplans API
+// (netlify/functions/makeplans.mts in the sireneum repo) with the chosen drawings. The answers JSON is exactly what
+// tools/configure.mjs reads. themes.js, shared.js, icons.js and terms.js are copied in from ../public at deploy.
 import { PALETTES, FONTS, CORNERS, paletteOf, shufflePalette, isHex, customPalette } from "./themes.js";
 import { EVENT_TYPES, TRIP_STEPS } from "./shared.js";
 import { icon, EMBLEMS, installSketchFilter } from "./icons.js";
+import { TERMS_HTML, BETA_NOTE_HTML } from "./terms.js";
 
 installSketchFilter();
 const ic = (k, size = 40) => icon(k, { size });
@@ -12,9 +14,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix";
 
 const A = {
-  name: "", emblem: "leaf", size: "6-10",
-  types: ["trip", "dinner", "holiday"],
-  tripSteps: ["rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
+  name: "", emblem: "leaf", size: "6-10", setup: "",
+  types: Object.keys(EVENT_TYPES), // every plan type, in every app (the "what you'll plan" screen is gone)
+  tripSteps: ["lodging", "rooms", "rides", "meals", "groceries", "activities", "bring", "tab", "photos"],
   features: { birthdays: true, surprises: true, payments: true, suggestions: false },
   theme: { palette: "sage", mode: "light", font: "friendly", corners: "round", colors: null, words: ["", "", ""] }, lookNote: "",
   feel: ["", "", ""], pictures: 0,
@@ -30,10 +32,14 @@ const EXTRAS = [["birthdays", "birthdays", "Birthdays"], ["surprises", "surprise
 const MODES = [["light", "light", "Light"], ["dark", "dark", "Dark"], ["auto", "auto", "Match phone"]];
 const DOMAINS = [["free", "free", "Free", "yourname.netlify.app"], ["custom", "globe", "Your own", "yourname.com · about $15/yr"]];
 
-const STEPS = ["who", "what", "feel", "trip", "look", "web", "first", "you", "review", "sent"];
+const STEPS = ["code", "who", "setup", "feel", "look", "web", "first", "you", "review", "survey", "sent"];
+const API = "/api/makeplans";
 const PICS = [null, null]; // resized JPEG blobs for the inspiration pictures
 let at = 0;
-const visible = () => STEPS.filter((s) => s !== "trip" || A.types.includes("trip"));
+// Quick setup skips the feel page (prompts and pictures).
+const visible = () => STEPS.filter((s) => s !== "feel" || A.setup !== "quick");
+const SETUPS = [["quick", "shuffle", "Quick setup", "A ready-made look in your colors. Skips the next page."],
+  ["custom", "pencil", "Custom look & feel", "A few fun prompts and pictures; we draw your look."]];
 
 // ---------- building the tiles ----------
 const tile = (key, ico, label, small, on) =>
@@ -42,10 +48,7 @@ const swatch = (c) => `<span class="chips3"><span style="background:${c.accent}"
 function draw() {
   $("emojis").innerHTML = EMBLEMS.map((e) => `<button type="button" data-k="${e}" aria-pressed="${A.emblem === e}" aria-label="${e}">${ic(e, 36)}</button>`).join("");
   $("size").innerHTML = SIZES.map(([k, e, l]) => tile(k, e, l, "", A.size === k)).join("");
-  $("types").innerHTML = Object.entries(EVENT_TYPES).map(([k, t]) => tile(k, k, t.label, "", A.types.includes(k))).join("");
-  $("steps").innerHTML = Object.entries(TRIP_STEPS).filter(([k]) => k !== "who")
-    .map(([k, s]) => tile(k, k, s.label, "", A.tripSteps.includes(k))).join("");
-  $("extras").innerHTML = EXTRAS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.features[k])).join("");
+  $("setup").innerHTML = SETUPS.map(([k, e, l, sm]) => tile(k, e, l, sm, A.setup === k)).join("");
   const side = A.theme.mode === "dark" ? "dark" : "light";
   const STANDARD = ["sage", "ocean", "sand"];
   $("palettes").innerHTML = STANDARD.map((k) => `<button type="button" data-k="${k}" aria-pressed="${A.theme.palette === k}">${swatch(PALETTES[k][side])}${PALETTES[k].label}</button>`).join("");
@@ -99,7 +102,7 @@ const shownPalette = () => (A.theme.palette === "madlibs" ? customPalette(GRAYS)
 const handlers = {
   emojis: (k) => { A.emblem = k; },
   size: (k) => { A.size = k; },
-  types: (k) => { A.types = A.types.includes(k) ? A.types.filter((x) => x !== k) : [...A.types, k]; },
+  setup: (k) => { A.setup = k; },
   steps: (k) => { A.tripSteps = A.tripSteps.includes(k) ? A.tripSteps.filter((x) => x !== k) : [...A.tripSteps, k]; },
   extras: (k) => { A.features[k] = !A.features[k]; },
   palettes: (k) => { A.theme.palette = k; },
@@ -167,6 +170,7 @@ function drawPic(i) {
     box.querySelector("img").src = URL.createObjectURL(PICS[i]);
   }
   A.pictures = PICS.filter(Boolean).length;
+  if (document.querySelector('section[data-step="feel"].here')) feelButton();
 }
 [0, 1].forEach((i) => {
   drawPic(i);
@@ -191,6 +195,16 @@ bind("evTitle", (v) => { A.firstEvent.title = v; });
 bind("evStart", (v) => { A.firstEvent.start = v; if (!A.firstEvent.end || A.firstEvent.end < v) { A.firstEvent.end = v; $("evEnd").value = v; } });
 bind("evEnd", (v) => { A.firstEvent.end = v; });
 bind("evWhere", (v) => { A.firstEvent.where = v; });
+// "TBD" ticks: clear and lock the fields, so it's clear they're left for later (the app asks again then).
+function tbd(box, ids, flag) {
+  $(box).addEventListener("change", () => {
+    const on = $(box).checked;
+    A.firstEvent[flag] = on;
+    for (const id of ids) { $(id).disabled = on; if (on) { $(id).value = ""; $(id).dispatchEvent(new Event("input")); } }
+  });
+}
+tbd("datesTbd", ["evStart", "evEnd"], "datesTbd");
+tbd("whereTbd", ["evWhere"], "whereTbd");
 // Invitees: name + email rows. Only complete rows with a valid email are sent.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function drawPeople() {
@@ -226,10 +240,71 @@ bind("admins", (v) => { A.admins = v; });
 bind("notes", (v) => { A.notes = v; });
 $("tz").textContent = `🕒 Times shown in ${tz.replace(/_/g, " ")}`;
 
+// ---------- beta run: code, timing, pictures, drawings ----------
+const store = {
+  get: () => { try { return JSON.parse(localStorage.getItem("mp_run") || "null"); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem("mp_run", JSON.stringify(v)); } catch { /* private mode */ } },
+  del: () => { try { localStorage.removeItem("mp_run"); } catch { /* */ } },
+};
+// Sireneum's admin "Copy as new test" opens this page with ?run=…&t=…: the copy's answers load for checking before Send.
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get("run") && q.get("t")) { store.set({ id: q.get("run"), token: q.get("t"), code: q.get("code") || "" }); history.replaceState(null, "", location.pathname); }
+}
+let RUN = store.get();
+if (RUN?.code) $("code").value = RUN.code;
+// An invite link carries the code (?code=MP-…): fill it in for them.
+{ const c = new URLSearchParams(location.search).get("code"); if (c && !RUN) $("code").value = c.toUpperCase(); }
+async function post(path, body) {
+  if (!RUN) throw new Error("Start with your beta code.");
+  const r = await fetch(`${API}/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: RUN.id, token: RUN.token, ...body }) }).catch(() => null);
+  const d = await r?.json().catch(() => ({}));
+  if (!r?.ok) throw new Error(d?.error || "Couldn't reach the server. Check your connection and try again.");
+  return d;
+}
+// Time on each screen (sent as you go, so we can see where people slow down or stop).
+const TIMES = {};
+let stepStart = Date.now(), stepKey = "code";
+function leave(next) {
+  const ms = Date.now() - stepStart;
+  TIMES[stepKey] = (TIMES[stepKey] || 0) + ms;
+  if (RUN && stepKey !== "sent") post("progress", { step: stepKey, ms, next, answers: { ...A, invitees: goodInvitees() } }).catch(() => {});
+  if (RUN && stepKey === "feel") uploadPics().catch(() => {}); // so a reload later doesn't lose them
+}
+$("terms").innerHTML = TERMS_HTML;
+$("beta-note").innerHTML = BETA_NOTE_HTML;
+
+// Pictures go up when leaving the feel step and again on send. Drawing happens after sending, in the background.
+let picSig = "";
+const blobToB64 = (b) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+async function uploadPics() {
+  const sig = PICS.map((b) => (b ? b.size : 0)).join(",");
+  if (sig === picSig) return;
+  await post("pictures", { pictures: await Promise.all(PICS.filter(Boolean).map(blobToB64)) });
+  picSig = sig;
+}
+// End survey: how long it felt (we also measure the real time).
+const FELTS = [["under-5", "Under 5 min"], ["5-10", "5–10 min"], ["10-20", "10–20 min"], ["20+", "Over 20 min"]];
+let FELT = "";
+function drawFelt() { $("felt").innerHTML = FELTS.map(([k, l]) => `<button type="button" data-felt="${k}" aria-pressed="${FELT === k}">${l}</button>`).join(""); }
+$("felt").addEventListener("click", (e) => { const b = e.target.closest("[data-felt]"); if (b) { FELT = b.dataset.felt; drawFelt(); } });
+
 // ---------- moving between screens ----------
 const need = {
+  code: async () => {
+    if (!$("agree").checked) return "Please agree to the terms first.";
+    const code = $("code").value.trim().toUpperCase();
+    if (!code) return "Enter your beta code.";
+    if (RUN && RUN.code === code) return "";
+    const r = await fetch(`${API}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
+    if (!r?.ok) return d?.error || "Couldn't check the code. Check your connection.";
+    RUN = { id: d.id, token: d.token, code };
+    store.set(RUN);
+    return "";
+  },
   who: () => (A.name ? "" : "Give your group a name."),
-  what: () => (A.types.length ? "" : "Pick at least one."),
+  setup: () => (A.setup ? "" : "Pick Quick setup or Custom look & feel."),
   // Blanks left empty under Mad Libs are filled from the adjective bank (no nagging).
   look: () => {
     if (A.theme.palette === "madlibs") { const fill = surpriseWords(); setMadlibs(A.madlibs.map((w, i) => w || fill[i])); }
@@ -238,28 +313,36 @@ const need = {
   first: () => (A.invitees.some((p) => p.email && !EMAIL.test(p.email)) ? "One of the emails doesn't look right." : ""),
   you: () => (!A.owner.name ? "Add your name." : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(A.owner.email) ? "Check your email." : ""),
 };
+// On the feel page the button says "Skip" until something is typed or a picture is added.
+function feelButton() {
+  const empty = [0, 1, 2].every((i) => !$(`ml-${i}`).value.trim()) && !PICS.some(Boolean);
+  $("next").textContent = empty ? "Skip" : "Next";
+}
+document.addEventListener("input", (e) => { if (/^ml-\d$/.test(e.target.id || "")) feelButton(); });
 function show() {
   const list = visible(), key = list[at];
   for (const s of document.querySelectorAll("section[data-step]")) s.classList.toggle("here", s.dataset.step === key);
-  $("bar").innerHTML = list.slice(0, -1).map((_, i) => `<i class="${i <= at ? "on" : ""}"></i>`).join("");
-  $("back").hidden = at === 0 || key === "sent";
+  $("bar").innerHTML = list.slice(1, -2).map((_, i) => `<i class="${i < at ? "on" : ""}"></i>`).join("");
+  $("bar").hidden = key === "code" || key === "sent";
+  $("back").hidden = at === 0 || ["survey", "sent", "who"].includes(key);
   $("next").hidden = key === "sent";
-  $("next").textContent = key === "review" ? "Send it" : "Next";
+  $("next").textContent = { code: "Start", review: "Send it", survey: "Done" }[key] || "Next";
+  if (key === "feel") feelButton();
   if (key === "look") draw();
   if (key === "review") summary();
+  if (key === "survey") drawFelt();
+  stepStart = Date.now(); stepKey = key;
   scrollTo(0, 0);
 }
 function summary() {
-  const t = A.types.map((k) => ic(k, 22)).join(" ");
   const rows = [
     [A.emblem, `<b>${esc(A.name)}</b> · ${esc(A.size)} people`],
-    ["calendar", `<span class="inl">${t}</span>`],
     ...(A.feel.some(Boolean) || A.pictures ? [["sun", [A.feel.filter(Boolean).map(esc).join(" · "), A.pictures && `${A.pictures} picture${A.pictures > 1 ? "s" : ""}`].filter(Boolean).join(" · ")]] : []),
-    ...(A.types.includes("trip") ? [["trip", A.tripSteps.length ? `<span class="inl">${A.tripSteps.map((k) => ic(k, 22)).join(" ")}</span>` : "Just RSVPs"]] : []),
     ["palette", `${A.theme.palette === "madlibs" ? GRAY_SWATCH : swatch(paletteOf(A.theme).light)} ${A.theme.palette === "custom" ? "Custom colors" : A.theme.palette === "madlibs" ? `Mad Libs: ${esc(A.madlibs.filter(Boolean).join(", "))} (colors to come)` : PALETTES[A.theme.palette].label} · ${A.theme.mode} · ${FONTS[A.theme.font].label}`],
     ["globe", A.domain.kind === "custom" ? `Own address${A.domain.name ? `: ${esc(A.domain.name)}` : ""}` : `Free: ${esc(A.domain.name || "yourname")}.netlify.app`],
-    ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)}${A.firstEvent.start ? ` · ${esc(A.firstEvent.start)}` : ""}`]] : []),
+    ...(A.firstEvent.title ? [["pin", `${esc(A.firstEvent.title)} · ${A.firstEvent.start ? esc(A.firstEvent.start) : "dates TBD"} · ${A.firstEvent.where ? esc(A.firstEvent.where) : "place TBD"}`]] : []),
     ...(goodInvitees().length ? [["p6", `Invited: ${goodInvitees().map((p) => esc(p.name)).join(", ")}`]] : []),
+    [A.setup === "quick" ? "shuffle" : "pencil", A.setup === "quick" ? "Quick setup: a ready-made look" : "Custom look & feel: drawn for you"],
     ["person", `${esc(A.owner.name)} · ${esc(A.owner.email)}`],
   ];
   $("sum").innerHTML = rows.map(([e, h]) => `<div><span class="e">${ic(e, 28)}</span><span>${h}</span></div>`).join("");
@@ -267,27 +350,29 @@ function summary() {
 async function send() {
   $("err").textContent = "";
   A.theme.words = [...A.madlibs];
-  A.invitees = goodInvitees();
-  const body = new FormData();
-  for (const [k, v] of Object.entries({ "form-name": "planner-setup", group: A.name, email: A.owner.email,
-    summary: `${A.name} · ${A.types.join(", ")} · ${A.domain.kind}`, answers: JSON.stringify(A, null, 2), bot: "" })) body.append(k, v);
-  PICS.forEach((b, i) => { if (b) body.append(`inspiration${i + 1}`, b, `inspiration-${i + 1}.jpg`); });
-  // Post to this page's own folder (a real static path, so Netlify Forms takes it before any site-wide rewrite).
-  const r = await fetch(new URL("./", document.baseURI), { method: "POST", body }).catch(() => null);
-  if (!r?.ok) throw new Error("Couldn't send. Check your connection and try again.");
+  const quick = A.setup === "quick";
+  // Quick setup ignores anything typed on the feel page before switching.
+  const answers = { ...A, invitees: goodInvitees(), ...(quick ? { feel: ["", "", ""], pictures: 0 } : {}) };
+  if (!quick) await uploadPics();
+  await post("submit", { answers, activeMs: Object.values(TIMES).reduce((x, y) => x + y, 0) + (Date.now() - stepStart) });
+  store.del();
 }
 $("next").addEventListener("click", async () => {
   const key = visible()[at];
-  const msg = need[key]?.();
-  if (msg) { alert(msg); return; }
-  if (key === "review") {
-    $("next").disabled = true;
-    try { await send(); } catch (e) { $("err").textContent = e.message; $("next").disabled = false; return; }
-  }
-  at = Math.min(at + 1, visible().length - 1);
-  show();
+  $("next").disabled = true;
+  try {
+    const msg = await need[key]?.();
+    if (msg) { alert(msg); return; }
+    if (key === "review") {
+      try { await send(); } catch (e) { $("err").textContent = e.message; return; }
+    }
+    if (key === "survey") await post("survey", { felt: FELT, text: $("fb").value.trim() }).catch(() => {});
+    leave(visible()[at + 1]);
+    at = Math.min(at + 1, visible().length - 1);
+    show();
+  } finally { $("next").disabled = false; }
 });
-$("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); });
+$("back").addEventListener("click", () => { leave(visible()[at - 1]); at = Math.max(0, at - 1); show(); });
 
 for (const el of document.querySelectorAll("[data-ico]")) el.innerHTML = icon(el.dataset.ico, { size: 18, stroke: 2.2 });
 $("ico-shuffle").innerHTML = ic("shuffle", 20);
@@ -296,3 +381,50 @@ $("ico-plus").innerHTML = ic("plus", 18);
 $("ico-done").innerHTML = ic("check", 72);
 draw();
 show();
+resumeRun();
+
+// ---------- picking up where you left off ----------
+// Answers are saved as you go (each Next). A reload, a closed tab or a failed drawing doesn't lose them:
+// on this device the run's id is remembered, so the questionnaire reopens on the screen you were on.
+async function resumeRun() {
+  if (!RUN) return;
+  const r = await fetch(`${API}/resume?id=${RUN.id}&t=${RUN.token}`).catch(() => null);
+  if (!r?.ok) return;
+  const d = await r.json();
+  if (d.status !== "draft") { store.del(); RUN = null; $("code").value = ""; return; }
+  const a = d.answers || {};
+  if (!a.name && !d.lastStep) return;
+  const merge = (to, from) => { for (const [k, v] of Object.entries(from || {})) to[k] = v && typeof v === "object" && !Array.isArray(v) && to[k] && typeof to[k] === "object" ? merge({ ...to[k] }, v) : v; return to; };
+  merge(A, a);
+  A.types = Object.keys(EVENT_TYPES);
+  if (!A.setup) A.setup = A.feel.some(Boolean) || d.pictures ? "custom" : ""; // runs from before the choice existed
+  const val = (id, v) => { if ($(id) && v != null) $(id).value = v; };
+  val("name", A.name); val("lookNote", A.lookNote);
+  [0, 1, 2].forEach((i) => { val(`ml-${i}`, A.feel[i]); val(`mc-${i}`, A.madlibs[i]); });
+  val(A.domain.kind === "custom" ? "domainName" : "subName", A.domain.name);
+  val("evTitle", A.firstEvent.title); val("evStart", A.firstEvent.start); val("evEnd", A.firstEvent.end); val("evWhere", A.firstEvent.where);
+  for (const [box, ids, flag] of [["datesTbd", ["evStart", "evEnd"], "datesTbd"], ["whereTbd", ["evWhere"], "whereTbd"]]) {
+    $(box).checked = Boolean(A.firstEvent[flag]); ids.forEach((id) => { $(id).disabled = $(box).checked; });
+  }
+  val("you", A.owner.name); val("email", A.owner.email); val("admins", A.admins); val("notes", A.notes);
+  if (!A.invitees?.length) A.invitees = [{ name: "", email: "" }];
+  // Their pictures are on the server; bring them back so nothing is re-sent or lost.
+  for (let i = 0; i < (d.pictures || 0); i++) {
+    const p = await fetch(`${API}/picture?id=${RUN.id}&t=${RUN.token}&i=${i}`).catch(() => null);
+    if (p?.ok) PICS[i] = await p.blob();
+  }
+  [0, 1].forEach(drawPic);
+  picSig = PICS.map((b) => (b ? b.size : 0)).join(",");
+  $("agree").checked = true;
+  drawPeople(); draw(); preview();
+  const list = visible(), i = list.indexOf({ draw: "review", what: "feel", trip: "look" }[d.lastStep] || d.lastStep);
+  at = i > 0 ? i : list.indexOf("who");
+  show();
+  const note = document.createElement("p");
+  note.className = "hint resumed";
+  note.innerHTML = d.copyOf
+    ? `Copy of run #${String(d.copyOf).padStart(3, "0")}. Check or change anything (Back goes through every screen), then Send to start the drawings.`
+    : `Welcome back. Your answers were saved. <button type="button" class="linkish" id="start-over">Start over</button>`;
+  document.querySelector(`[data-step="${list[at]}"] h2, [data-step="${list[at]}"] h1`)?.after(note);
+  $("start-over")?.addEventListener("click", () => { if (confirm("Clear your answers and start over?")) { store.del(); location.reload(); } });
+}

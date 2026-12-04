@@ -1,0 +1,524 @@
+[
+ {
+  "key": "canyon-tree",
+  "title": "Canyon tree",
+  "description": "A lone figure resting on a pale canyon ledge under a huge orange tree growing out of a flat rock; sketchy, airy, calm, a little magical.",
+  "tags": [
+   "outdoors",
+   "desert",
+   "canyon",
+   "hiking",
+   "calm",
+   "adventure",
+   "illustration"
+  ],
+  "focus_x": 0.55,
+  "focus_y": 0.45,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "bw-poolside-villa",
+  "title": "Black and white poolside",
+  "description": "A sunny modern villa by a pool under palms, rendered in crisp black-and-white pen detail; relaxed, summery, upscale.",
+  "tags": [
+   "pool",
+   "summer",
+   "palms",
+   "modern",
+   "relaxing",
+   "black and white"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.55,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "bw-hillside-pool",
+  "title": "Hillside pool, city view",
+  "description": "A modern house with an infinity pool above a hazy city skyline, black-and-white ink; vacation, getaway, views.",
+  "tags": [
+   "pool",
+   "city",
+   "vacation",
+   "modern",
+   "views",
+   "black and white"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "orange-villa-sketch",
+  "title": "Orange villa sketch",
+  "description": "A pencil-drafted courtyard house with a pool and bold orange blocks; architectural, warm, designerly.",
+  "tags": [
+   "architecture",
+   "pool",
+   "orange",
+   "sketch",
+   "modern",
+   "warm"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.45,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "sun-court-flower",
+  "title": "Sun court with flower",
+  "description": "Sunlit plaster walls, arches, steps and a potted flower in orange, cream and blue; warm, calm, Mediterranean.",
+  "tags": [
+   "sunny",
+   "courtyard",
+   "warm",
+   "orange",
+   "calm",
+   "mediterranean"
+  ],
+  "focus_x": 0.45,
+  "focus_y": 0.55,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "orange-tree-courtyard",
+  "title": "Orange tree courtyard",
+  "description": "An orange tree over a bright courtyard with terracotta walls and a dark doorway; warm, simple, sunny afternoon.",
+  "tags": [
+   "sunny",
+   "courtyard",
+   "orange",
+   "tree",
+   "warm",
+   "mediterranean"
+  ],
+  "focus_x": 0.4,
+  "focus_y": 0.45,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "arch-and-olive",
+  "title": "Arch and olive tree",
+  "description": "A big terracotta arch framing a white house, stairs and a small tree; warm geometry, quiet, golden hour.",
+  "tags": [
+   "arch",
+   "courtyard",
+   "warm",
+   "orange",
+   "tree",
+   "calm"
+  ],
+  "focus_x": 0.45,
+  "focus_y": 0.55,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "tree-and-arches",
+  "title": "Tree among arches",
+  "description": "A leafy tree in front of layered orange and white arches under a deep blue sky; warm, bold, peaceful.",
+  "tags": [
+   "arch",
+   "tree",
+   "warm",
+   "orange",
+   "bold",
+   "sunny"
+  ],
+  "focus_x": 0.65,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "two-orange-trees",
+  "title": "Two orange trees",
+  "description": "Two orange trees in a sunlit plaza with white walls and an archway; warm, friendly, slow summer day.",
+  "tags": [
+   "trees",
+   "plaza",
+   "warm",
+   "orange",
+   "summer",
+   "friendly"
+  ],
+  "focus_x": 0.6,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "watercolor-blocks",
+  "title": "Watercolor blocks",
+  "description": "Soft watercolor of stacked pastel buildings, stairs and balconies; dreamy, gentle, a little whimsical.",
+  "tags": [
+   "watercolor",
+   "pastel",
+   "buildings",
+   "dreamy",
+   "gentle"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "ink-towers-autumn",
+  "title": "Ink towers in autumn",
+  "description": "Loose ink sketch of two apartment towers with splashes of red and yellow autumn trees; lively, light, playful.",
+  "tags": [
+   "sketch",
+   "watercolor",
+   "city",
+   "autumn",
+   "playful",
+   "light"
+  ],
+  "focus_x": 0.55,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "blue-door-towers",
+  "title": "Blue doors and autumn",
+  "description": "A quick ink-and-watercolor sketch of white towers with blue doors and fall trees; cheerful, airy.",
+  "tags": [
+   "sketch",
+   "watercolor",
+   "autumn",
+   "cheerful",
+   "city"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.45,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "cliff-village",
+  "title": "Cliff village",
+  "description": "Sepia etching of a dense hillside village with winding bridges and towers; storybook, adventurous, intricate.",
+  "tags": [
+   "village",
+   "mountains",
+   "fantasy",
+   "adventure",
+   "etching",
+   "old world"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.45,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "red-line-mountains",
+  "title": "Red line mountains",
+  "description": "Mountains built from fine red perspective lines over a pale plain; minimal, airy, a drafter's landscape.",
+  "tags": [
+   "mountains",
+   "lines",
+   "minimal",
+   "red",
+   "landscape",
+   "drafting"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.4,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "canyon-walk",
+  "title": "Walk through the canyon",
+  "description": "A tiny walker on a pale path between towering painterly red and violet canyon walls; awe, adventure, hiking.",
+  "tags": [
+   "canyon",
+   "hiking",
+   "desert",
+   "adventure",
+   "painterly",
+   "outdoors"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.65,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "marbled-planet",
+  "title": "Marbled planet",
+  "description": "A planet swirled in marbled pastel blues, pinks and golds; playful, cosmic, colorful.",
+  "tags": [
+   "space",
+   "colorful",
+   "marbled",
+   "whimsical",
+   "party"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.35,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "psychedelic-planet",
+  "title": "Psychedelic planet",
+  "description": "A planet in saturated swirling pink, orange and blue; loud, festive, cosmic.",
+  "tags": [
+   "space",
+   "colorful",
+   "psychedelic",
+   "party",
+   "bold"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "desert-lake-pods",
+  "title": "Desert lake pods",
+  "description": "Rounded glass cabins floating on a calm lake under red desert cliffs; retreat, quiet, warm light.",
+  "tags": [
+   "desert",
+   "lake",
+   "retreat",
+   "cabin",
+   "calm",
+   "getaway"
+  ],
+  "focus_x": 0.4,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "fuji-collage",
+  "title": "Mountain and blossoms collage",
+  "description": "A woodblock-style collage of a snowy peak, temples, pines and pink blossoms; peaceful travel, spring.",
+  "tags": [
+   "mountains",
+   "blossoms",
+   "travel",
+   "spring",
+   "collage",
+   "peaceful"
+  ],
+  "focus_x": 0.45,
+  "focus_y": 0.35,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "fuji-spring",
+  "title": "Spring valley collage",
+  "description": "A soft collage of a snowy mountain over a valley of blossoms and birds; calm, springtime, journey.",
+  "tags": [
+   "mountains",
+   "blossoms",
+   "spring",
+   "travel",
+   "collage",
+   "calm"
+  ],
+  "focus_x": 0.45,
+  "focus_y": 0.35,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "hillside-terrace",
+  "title": "Hillside terrace",
+  "description": "A terrace with a pool, umbrella and loungers above a sunny city; vacation, summer, friends.",
+  "tags": [
+   "pool",
+   "vacation",
+   "city",
+   "summer",
+   "terrace",
+   "friends"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.55,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "canyon-living-room",
+  "title": "Canyon living room",
+  "description": "A curved, sketchy interior opening onto a red-rock canyon river, with an orange rug; relaxed, designerly getaway.",
+  "tags": [
+   "desert",
+   "canyon",
+   "interior",
+   "getaway",
+   "sketch",
+   "orange"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "canyon-lounge",
+  "title": "Canyon lounge",
+  "description": "A grey pencil interior with an orange bowl chair looking out to canyon cliffs and water; calm, modern retreat.",
+  "tags": [
+   "desert",
+   "canyon",
+   "interior",
+   "retreat",
+   "sketch",
+   "orange"
+  ],
+  "focus_x": 0.55,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "canyon-kitchen",
+  "title": "Canyon kitchen",
+  "description": "A warm wood-ceilinged room with a big curved window onto red mesas and a river; cozy, gathering, getaway.",
+  "tags": [
+   "desert",
+   "canyon",
+   "interior",
+   "cozy",
+   "gathering",
+   "getaway"
+  ],
+  "focus_x": 0.55,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "map-mosaic-river",
+  "title": "Map mosaic with river",
+  "description": "A city map made of colorful paper squares with a river and rail lines; lively, urban, crafty.",
+  "tags": [
+   "map",
+   "city",
+   "collage",
+   "colorful",
+   "urban",
+   "road trip"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "map-mosaic-grid",
+  "title": "Map mosaic grid",
+  "description": "A dense street grid collage crossed by a highway, flecked with orange, red and teal; urban, busy, road trip.",
+  "tags": [
+   "map",
+   "city",
+   "collage",
+   "road trip",
+   "urban"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "paper-forest",
+  "title": "Paper forest",
+  "description": "A row of trees made of torn, collaged paper in greens, rusts and golds; autumn, woodsy, crafty.",
+  "tags": [
+   "forest",
+   "trees",
+   "autumn",
+   "collage",
+   "outdoors",
+   "camping"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "paper-forest-wide",
+  "title": "Paper forest, wide",
+  "description": "A wide band of collaged autumn trees on cream paper; calm, woodsy, fall.",
+  "tags": [
+   "forest",
+   "trees",
+   "autumn",
+   "collage",
+   "camping",
+   "fall"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "lake-in-a-circle",
+  "title": "Lake in a circle",
+  "description": "A black-and-white lake, pines, moon and birds inside a round vignette; peaceful, camping, outdoors.",
+  "tags": [
+   "lake",
+   "forest",
+   "camping",
+   "black and white",
+   "outdoors",
+   "calm"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "pine-lake-globe",
+  "title": "Pine lake globe",
+  "description": "A monochrome pine forest and winding river held in a sphere; serene, cabin weekend.",
+  "tags": [
+   "lake",
+   "forest",
+   "cabin",
+   "black and white",
+   "serene"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "glass-orb-desert",
+  "title": "Glass orb on the lake",
+  "description": "A big glass sphere resting on still water beside a cactus and mountains, ink sketch; quiet, desert, dreamy.",
+  "tags": [
+   "desert",
+   "lake",
+   "cactus",
+   "sketch",
+   "dreamy",
+   "minimal"
+  ],
+  "focus_x": 0.4,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "cactus-in-a-bubble",
+  "title": "Cactus in a bubble",
+  "description": "A cactus inside a glass bubble floating on a lake below mountains, ink sketch; light, quirky, desert.",
+  "tags": [
+   "desert",
+   "cactus",
+   "lake",
+   "sketch",
+   "quirky",
+   "minimal"
+  ],
+  "focus_x": 0.4,
+  "focus_y": 0.55,
+  "rights": "Sireneum"
+ },
+ {
+  "key": "green-concrete",
+  "title": "Green concrete",
+  "description": "Stacked concrete terraces sprouting grasses and shrubs; quiet, modern, urban nature.",
+  "tags": [
+   "architecture",
+   "concrete",
+   "green",
+   "modern",
+   "urban"
+  ],
+  "focus_x": 0.5,
+  "focus_y": 0.5,
+  "rights": "Sireneum"
+ }
+]

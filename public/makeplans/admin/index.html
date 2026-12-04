@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>makeplans · beta admin</title>
+<style>
+  :root { --bg: #F2EFE6; --ink: #1E2420; --muted: #6B675D; --line: #D8D3C6; --card: #FFFDF8; --go: #1F5E3A; --bad: #B3412A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Inter, system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 30px 0 10px; letter-spacing: .02em; }
+  .small { font-size: 12px; }
+  .muted { color: var(--muted); } .bad { color: var(--bad); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+  th { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); background: #F7F4EC; }
+  input, button { font: inherit; } input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  button, .btn { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.quiet { background: none; color: var(--ink); border: 1px solid var(--line); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  details.sect > summary { list-style: none; cursor: pointer; }
+  details.sect > summary::-webkit-details-marker { display: none; }
+  details.sect > summary h2 { display: flex; align-items: center; gap: 10px; }
+  details.sect > summary h2::before { content: ""; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
+  details.sect[open] > summary h2::before { transform: rotate(45deg); }
+  .count { font-size: 14px; font-weight: 400; }
+  .costgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .costgrid .card { display: grid; gap: 4px; align-content: start; }
+  .costgrid .big { font-size: 26px; }
+  .costgrid .sub { font-size: 12px; color: var(--muted); }
+  .meter { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--ink); }
+  button.danger { color: var(--bad); border-color: currentColor; }
+  tr.archived { opacity: .55; }
+  table.runs { overflow: visible; }
+  table.runs td { vertical-align: middle; padding: 12px 10px; }
+  table.runs .num { font: 600 15px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); width: 1%; white-space: nowrap; }
+  table.runs .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table.runs .clip { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.runs .felt { font-weight: 600; }
+  table.runs .vers { gap: 6px; max-width: 300px; }
+  table.runs .ver { width: 40px; height: 40px; border-radius: 6px; }
+  table.runs .ver img { width: 34px; height: 34px; }
+  table.runs .ver svg { width: 18px; height: 18px; }
+  table.runs .ver .n { top: -6px; left: -6px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; border-radius: 8px; }
+  table.runs .ver.wait { font-size: 0; }
+  table.runs .acts { white-space: nowrap; text-align: right; width: 1%; }
+  .btn.sm { padding: 6px 12px; font-size: 13px; }
+  details.pop { position: relative; display: inline-block; }
+  details.pop > summary { list-style: none; cursor: pointer; }
+  details.pop > summary::-webkit-details-marker { display: none; }
+  details.pop:not(.menu) > summary { text-decoration: underline dotted; text-underline-offset: 3px; }
+  details.menu > summary { padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); letter-spacing: 1px; margin-left: 6px; }
+  .pop-panel { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.08); padding: 10px 12px; min-width: 240px; text-align: left; white-space: normal; }
+  details.menu .pop-panel { left: auto; right: 0; min-width: 190px; padding: 6px; display: grid; }
+  details.menu .pop-panel button { background: none; border: 0; text-align: left; padding: 8px 10px; border-radius: 6px; color: var(--ink); font-size: 14px; cursor: pointer; }
+  details.menu .pop-panel button:hover { background: #F3EFE6; }
+  details.menu .pop-panel button.bad { color: var(--bad); }
+  .cost { font-size: 12px; line-height: 1.5; min-width: 190px; }
+  .thumbs img { height: 46px; margin-right: 4px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+  /* One tile per drawn version: number in the corner; a failed one opens its error */
+  .vers { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ver { position: relative; width: 64px; height: 64px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: grid; place-items: center;
+    padding: 0; cursor: pointer; color: var(--muted); font: 600 11px/1.2 system-ui; text-align: center; text-decoration: none; }
+  .ver img { width: 56px; height: 56px; object-fit: contain; }
+  .ver .n { position: absolute; top: -7px; left: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--ink); color: #fff;
+    font: 700 11px/20px system-ui; }
+  .ver.chosen { outline: 2px solid var(--go); outline-offset: 1px; }
+  .ver.failed { background: #FBEDEA; border-color: #E7B8AE; color: var(--bad); }
+  .ver.failed .n { background: var(--bad); }
+  .ver.wait { background: #F7F4EC; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; max-width: 560px; width: calc(100% - 32px); padding: 18px; }
+  dialog textarea { width: 100%; min-height: 120px; font: 13px/1.45 ui-monospace, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #E8E4D8; }
+  .pill.live { background: #D6EADB; } .pill.failed { background: #F4D9D2; } .pill.submitted { background: #F6E7C5; } .pill.launching { background: #DCE6F2; }
+  .quote { white-space: pre-wrap; } .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>makeplans beta</h1>
+  <p class="muted">Beta codes, setup runs, launches, and what the test apps report back.</p>
+  <form id="keyform" class="row card" hidden>
+    <input id="key" type="password" placeholder="Admin key (MAKEPLANS_ADMIN_KEY)" style="flex:1;min-width:240px" autocomplete="current-password">
+    <button>Open</button>
+  </form>
+  <div id="out"></div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const KEY = () => sessionStorage.getItem("mp_admin") || "";
+const api = async (path, opts = {}) => {
+  const r = await fetch(`/api/makeplans/${path}`, { ...opts, headers: { "content-type": "application/json", "x-admin-key": KEY(), ...(opts.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || r.status), { status: r.status });
+  return d;
+};
+// A drawn version: its badge (click for the full cover), or a stand-in for one that's still drawing or failed.
+const WARN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>`;
+// The planning step (sorting pictures, choosing 3 directions) shows as its own tile while it runs or if it failed.
+// ---------- looks & covers ----------
+let LOOKS_CACHE = [];
+function looksSection(d) {
+  LOOKS_CACHE = d.looks || [];
+  const st = d.lookStats || {};
+  const order = { proposed: 0, active: 1, retired: 2 };
+  const rows = LOOKS_CACHE.slice().sort((a, b) => order[a.status] - order[b.status] || ((st[b.key]?.picked || 0) - (st[a.key]?.picked || 0)));
+  return `<details class="sect"><summary><h2>Looks <span class="muted count">${LOOKS_CACHE.filter((l) => l.status === "active").length} active${LOOKS_CACHE.some((l) => l.status === "proposed") ? ` · ${LOOKS_CACHE.filter((l) => l.status === "proposed").length} proposed` : ""}</span></h2></summary>
+  <p class="muted" style="margin-top:-4px">Each setup gets 3 different active looks. Looks that organizers pick more often come up more; new ones get a few turns first. The planner may suggest new looks; they wait here as "proposed" until you approve them.</p>
+  <table><tr><th>Look</th><th>Status</th><th>Dealt</th><th>Picked</th><th>From</th><th></th></tr>
+  ${rows.map((l) => { const x = st[l.key] || { shown: 0, picked: 0 }; return `<tr>
+    <td><b>${esc(l.name)}</b><br><span class="muted quote" style="font-size:12px">${esc(l.style)}</span>${l.note ? `<br><span class="muted" style="font-size:12px">Why: ${esc(l.note)}</span>` : ""}</td>
+    <td><span class="pill ${l.status === "active" ? "live" : l.status === "proposed" ? "submitted" : "draft"}">${esc(l.status)}</span></td>
+    <td>${x.shown}</td><td>${x.picked}${x.shown >= 3 ? ` <span class="muted">(${Math.round((x.picked / x.shown) * 100)}%)</span>` : ""}</td>
+    <td class="muted" style="font-size:12px">${esc(l.source)}<br>${esc(l.added)}</td>
+    <td>${l.status !== "active" ? `<button class="quiet" data-look="${esc(l.key)}" data-to="active">${l.status === "proposed" ? "Approve" : "Bring back"}</button>` : ""}
+      ${l.status !== "retired" ? `<button class="quiet" data-look="${esc(l.key)}" data-to="retired">${l.status === "proposed" ? "Reject" : "Retire"}</button>` : ""}
+      <button class="quiet" data-lookedit="${esc(l.key)}">Edit</button></td></tr>`; }).join("")}</table>
+  <details class="card" style="margin-top:10px" id="lookbox"><summary><b>Add a look</b></summary>
+    <form id="lookform" class="stack" style="display:grid;gap:8px;margin-top:10px">
+      <input name="key" type="hidden">
+      <input name="name" placeholder="Name, e.g. Risograph zine" required>
+      <textarea name="style" rows="3" placeholder="The look: how shapes, lines, color and texture work" required></textarea>
+      <textarea name="badge" rows="2" placeholder="The badge (also the app icon, must read at 48px): shape and lettering" required></textarea>
+      <textarea name="sticker" rows="2" placeholder="The sticker: how the character or object is drawn" required></textarea>
+      <label class="row"><input type="checkbox" name="sketch"> Hand-drawn wobble</label>
+      <div class="row"><button>Save look</button></div>
+    </form></details></details>`;
+}
+function coversSection(d) {
+  const covers = d.covers || [];
+  return `<details class="sect"><summary><h2>Cover pictures <span class="muted count">${covers.filter((c) => c.active).length} on</span></h2></summary>
+  <p class="muted" style="margin-top:-4px">Used when a group uploads no photo of their own: the planner picks the one that suits them, shown as-is and washed in their colors. Only add pictures you have the rights to use.</p>
+  <div class="grid">${covers.map((c) => `<div class="card${c.active ? "" : " off"}">
+    <img src="/api/makeplans/cover?k=${encodeURIComponent(c.key)}" alt="" style="width:100%;aspect-ratio:4/3;object-fit:cover;object-position:${c.focus_x * 100}% ${c.focus_y * 100}%;border-radius:6px;filter:grayscale(${c.active ? 0 : 1})">
+    <p style="margin:8px 0 2px"><b>${esc(c.title)}</b> <span class="muted">· used ${c.used || 0}×</span></p>
+    <p class="muted" style="margin:0;font-size:12px">${esc(c.description)}${c.tags?.length ? `<br>${c.tags.map(esc).join(" · ")}` : ""}${c.rights ? `<br>Rights: ${esc(c.rights)}` : ""}</p>
+    <div class="row" style="margin-top:8px"><button class="quiet" data-cover="${esc(c.key)}" data-on="${c.active ? 0 : 1}">${c.active ? "Turn off" : "Turn on"}</button><button class="quiet" data-coverdel="${esc(c.key)}">Delete</button></div></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <form id="coverform" class="card" style="display:grid;gap:8px;margin-top:10px">
+    <b>Add a cover picture</b>
+    <input type="file" name="file" accept="image/*" required>
+    <input name="title" placeholder="Title, e.g. Canyon tree" required>
+    <input name="description" placeholder="What it shows and its mood (the planner reads this)">
+    <input name="tags" placeholder="Tags, comma separated: outdoors, desert, calm">
+    <input name="rights" placeholder="Rights: e.g. my own, licensed from…">
+    <div class="row"><label>Focus <input name="focus_x" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> across</label><label><input name="focus_y" type="number" min="0" max="1" step="0.05" value="0.5" style="width:70px"> down</label><button>Add picture</button></div>
+  </form></details>`;
+}
+// Shrink to a JPEG under ~1600px wide before upload.
+async function toJpeg(file) {
+  const img = await createImageBitmap(file);
+  const s = Math.min(1, 1600 / img.width), c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * s), height: Math.round(img.height * s) });
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.86);
+}
+
+// ---------- costs ----------
+const usd = (n) => (n >= 0.01 ? `$${n.toFixed(2)}` : n > 0 ? "<$0.01" : "$0");
+const num = (n, d = 1) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
+function costCell(c) {
+  if (!c) return "–";
+  const st = c.setup, a = st.anthropic, n = st.netlify;
+  const rows = [
+    `<b>Setup ${usd(st.usd)}</b>`,
+    `Anthropic ${usd(a.usd)} <span class="muted">· ${a.calls} calls · ${num(a.tokensIn / 1000)}k in / ${num(a.tokensOut / 1000)}k out</span>`,
+    `Netlify ${num(n.credits)} cr <span class="muted">· ${n.deploys} deploy${n.deploys === 1 ? "" : "s"} · ${num(n.computeMs / 60000)} fn-min</span>`,
+    st.emails ? `<span class="muted">${st.emails} email${st.emails === 1 ? "" : "s"}</span>` : "",
+  ];
+  if (c.app || c.neon) rows.push(`<b>Running</b>`);
+  if (c.app) rows.push(`Netlify ~${num(c.app.credits)} cr <span class="muted">(est.) · ${num(c.app.requests, 0)} req · ${num(c.app.gb * 1000)} MB</span>`);
+  if (c.neon?.thisMonth) { const t = c.neon.thisMonth; rows.push(`Neon $0 <span class="muted">· ${num(t.cuHours, 2)} CU-h (${num(t.pctCompute)}% of free) · ${num(t.storageGb * 1000)} MB · ${num(t.transferGb * 1000)} MB out · ${usd(c.neon.launchEquivalentUsd)} on paid</span>`); }
+  return `<div class="cost">${rows.filter(Boolean).join("<br>")}</div>`;
+}
+function costSection(d) {
+  const runs = d.subs.filter((s) => s.cost);
+  const by = {};
+  for (const s of runs) {
+    const k = s.code || "(none)", b = (by[k] ||= { runs: 0, live: 0, value: 0, valueMonth: 0, oop: 0 });
+    b.runs++; if (s.status === "live") b.live++;
+    b.value += s.cost.value || 0; b.valueMonth += s.cost.valueMonth || 0; b.oop += s.cost.outOfPocketMonth || 0;
+  }
+  const rows = Object.entries(by).sort((x, y) => y[1].value - x[1].value);
+  const R = d.rates, P = d.portfolio || { total: { anthropicUsd: 0, credits: 0 }, outOfPocket: { usd: 0, packs: 0, anthropicOver: 0 }, value: 0, neonMaxPct: 0 };
+  const allValue = runs.reduce((t, s) => t + (s.cost.value || 0), 0);
+  const bar = (used, of) => `<span class="meter"><i style="width:${Math.min(100, (used / of) * 100).toFixed(1)}%"></i></span>`;
+  const mname = new Date(`${P.month}-15`).toLocaleString([], { month: "long" });
+  return `<details class="sect" open><summary><h2>Costs <span class="muted count">${mname}: ${usd(P.outOfPocket.usd)} out of pocket · ${usd(P.value)} value</span></h2></summary>
+  <div class="costgrid">
+    <div class="card"><span class="muted">Out of pocket, ${esc(mname)}</span><b class="big">${usd(P.outOfPocket.usd)}</b><span class="sub">beyond plans you already pay for</span></div>
+    <div class="card"><span class="muted">Value, ${esc(mname)}</span><b class="big">${usd(P.value)}</b><span class="sub">all use at list and plan rates</span></div>
+    <div class="card"><span class="muted">Anthropic</span><b>${usd(P.total.anthropicUsd)} <span class="muted">of $${R.anthropic.includedMonthlyUsd} included</span></b>${bar(P.total.anthropicUsd, R.anthropic.includedMonthlyUsd)}<span class="sub">${P.outOfPocket.anthropicOver ? `${usd(P.outOfPocket.anthropicOver)} over` : "within the allowance"}</span></div>
+    <div class="card"><span class="muted">Netlify</span><b>${num(P.total.credits)} <span class="muted">of ${num(R.netlify.includedCredits)} credits</span></b>${bar(P.total.credits, R.netlify.includedCredits)}<span class="sub">${P.outOfPocket.packs ? `${P.outOfPocket.packs} extra pack${P.outOfPocket.packs > 1 ? "s" : ""} (${usd(P.outOfPocket.netlifyOver)})` : `within the $${R.netlify.monthlyFee} plan`}</span></div>
+    <div class="card"><span class="muted">Neon</span><b>$0 <span class="muted">free plan</span></b>${bar(P.neonMaxPct, 100)}<span class="sub">busiest app at ${num(P.neonMaxPct)}% of its free compute</span></div>
+  </div>
+  ${d.neonKey ? "" : `<p class="bad">Neon usage needs NEON_API_KEY on the sireneum site.</p>`}
+  <table><tr><th>Code</th><th>Runs</th><th>Value, all time</th><th>Value, ${esc(mname)}</th><th>Out of pocket, ${esc(mname)}</th></tr>
+  ${rows.map(([k, b]) => `<tr><td><b>${esc(k)}</b></td><td>${b.runs}${b.live ? ` <span class="muted">(${b.live} live)</span>` : ""}</td><td>${usd(b.value)}</td><td>${usd(b.valueMonth)}</td><td><b>${usd(b.oop)}</b></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Nothing tracked yet.</td></tr>`}
+  ${rows.length > 1 ? `<tr><td><b>All</b></td><td></td><td><b>${usd(allValue)}</b></td><td><b>${usd(P.value)}</b></td><td><b>${usd(P.outOfPocket.usd)}</b></td></tr>` : ""}</table>
+  <p class="muted" style="font-size:12px"><b>Value</b> prices everything an app uses as if paid for separately: Anthropic at list price, Netlify credits at the plan's ${(R.netlify.valuePerCredit * 100).toFixed(1)}¢ each, Neon at the paid plan's rates. <b>Out of pocket</b> is only what goes past what you already pay (Anthropic past $${R.anthropic.includedMonthlyUsd} a month, Netlify packs of ${R.netlify.pack.credits} credits for $${R.netlify.pack.usd} past ${num(R.netlify.includedCredits)}, Neon past its free plan), split across apps by their share of the month's use. Fixed fees paid anyway: Netlify $${R.netlify.monthlyFee}/month; Claude Max. This page only sees Make Plans use: other apps share the same allowances. Rates checked ${esc(R.checked)}; tracking began 3 Dec 2026.</p></details>`;
+}
+
+function planTile(s) {
+  if (s.planStatus === "failed") return `<button class="ver failed" type="button" data-err="${esc(s.planError || "No message saved.")}" data-v="plan" title="Show the error"><span class="n">P</span>${WARN}</button>`;
+  if (s.planStatus === "queued" || s.planStatus === "planning") return `<span class="ver wait"><span class="n">P</span>planning…</span>`;
+  return "";
+}
+function verTile(s, v, art) {
+  const n = `<span class="n">${v.n}</span>`;
+  if (v.status === "done") return `<a class="ver${v.n === s.chosen ? " chosen" : ""}" href="${art(v.n, "scene")}" target="_blank" title="${esc([v.title, v.concept].filter(Boolean).join(": "))}">${n}<img src="${art(v.n, "badge")}" alt="Version ${v.n}"></a>`;
+  if (v.status === "failed") return `<button class="ver failed" type="button" data-err="${esc(v.error || "No message saved.")}" data-v="${v.n}" title="Show the error">${n}${WARN}</button>`;
+  return `<span class="ver wait">${n}${esc(v.status)}…</span>`;
+}
+const mins = (ms) => (ms ? `${Math.round(ms / 60000)} min` : "–");
+const when = (t) => (t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
+
+async function load() {
+  let d;
+  try { d = await api("admin/overview"); } catch (e) {
+    $("keyform").hidden = false; $("out").innerHTML = e.status === 401 && KEY() ? `<p class="bad">Wrong key.</p>` : ""; return;
+  }
+  $("keyform").hidden = true;
+  const latestUsage = {};
+  for (const u of d.usage) if (!latestUsage[u.site] || u.day > latestUsage[u.site].day) latestUsage[u.site] = u;
+  $("out").innerHTML = `
+  <h2>Beta codes</h2>
+  <form id="codeform" class="row card">
+    <input name="code" placeholder="Auto code" style="text-transform:uppercase;width:150px" title="Leave blank for a new MP-xxxxx code">
+    <input name="label" placeholder="Who it's for" style="flex:1;min-width:160px">
+    <input name="maxUses" type="number" min="0" placeholder="Max uses (0 = any)" style="width:170px">
+    <input name="expiresDays" type="number" min="0" placeholder="Expires in days" style="width:150px">
+    <button>New code</button>
+  </form>
+  <table style="margin-top:10px"><tr><th>Code</th><th>For</th><th>Used</th><th>Expires</th><th>Sent</th><th></th></tr>
+  ${d.codes.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.label)}</td><td>${c.uses || 0}${c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>${c.expires ? when(c.expires) : "never"}</td>
+    <td class="muted small">${(c.sent || []).slice(-1).map((x) => `${x.via === "text" ? "Texted" : "Emailed"} ${esc(x.to)} · ${when(x.at)}`).join("")}</td>
+    <td style="white-space:nowrap"><button data-send="${esc(c.code)}" data-name="${esc(c.label)}">Send</button> <button class="quiet" data-del="${esc(c.code)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">No codes yet.</td></tr>`}</table>
+
+  ${costSection(d)}
+  ${looksSection(d)}
+  ${coversSection(d)}
+
+  <h2>Setup runs <label class="muted count" style="margin-left:auto"><input type="checkbox" id="showArchived" ${SHOW_ARCHIVED ? "checked" : ""}> show archived (${d.subs.filter((s) => s.archived).length})</label></h2>
+  <table class="runs"><tr><th>Run</th><th>Group</th><th>Status</th><th>Drawings</th><th>Time</th><th>Value</th><th>Their take</th><th></th></tr>
+  ${d.subs.filter((s) => SHOW_ARCHIVED || !s.archived).sort((a, b) => (b.num || 0) - (a.num || 0)).map((s) => {
+    const total = Object.values(s.steps || {}).reduce((a, b) => a + b, 0);
+    const slow = Object.entries(s.steps || {}).sort((a, b) => b[1] - a[1])[0];
+    const art = (n, k) => `/api/makeplans/art?id=${s.id}&t=${s.token}&n=${n}&k=${k}`;
+    const live = s.site?.betaSite && (s.status === "live" || s.site?.url);
+    // Review only once the drawings are finished (planning failed or every version done/failed); until then, say so.
+    const drawing = s.status === "submitted" && (["queued", "planning"].includes(s.planStatus) || (s.versions || []).some((v) => !["done", "failed"].includes(v.status)));
+    const primary = drawing ? `<span class="sub">drawing…</span>` : s.approve ? `<a class="btn sm" href="${s.approve}" target="_blank">${s.status === "failed" ? "Retry" : "Review"}</a>` : "";
+    const menu = [
+      s.status !== "live" && s.status !== "launching" ? `<button data-draw="${s.id}">Draw a version</button>` : "",
+      s.status === "launching" ? `<button data-relaunch="${s.id}">Launch again</button>` : "",
+      s.status !== "draft" ? `<button data-copy="${s.id}" title="Opens the answers in the questionnaire to check before drawing">Copy as new test</button>` : "",
+      live ? `<button data-pause="${s.id}" data-on="${s.site?.paused ? 0 : 1}" class="${s.site?.paused ? "" : "bad"}">${s.site?.paused ? "Resume app" : "Pause app"}</button>` : "",
+      `<button data-archive="${s.id}" data-on="${s.archived ? 0 : 1}">${s.archived ? "Unarchive" : s.status === "launching" ? "Stop &amp; archive" : "Archive"}</button>`,
+      s.status !== "draft" ? `<button data-owner="${s.id}" data-email="${esc(s.owner || "")}" data-live="${s.status === "live" ? 1 : 0}">Change organizer email</button>` : "",
+      `<button data-export="${s.id}" data-name="${esc(s.name || "run")}">Download data</button>`,
+      `<button data-log="${esc((s.log || []).join("\n"))}">Show log</button>`,
+    ].filter(Boolean).join("");
+    return `<tr class="${s.archived ? "archived" : ""}">
+      <td class="num">${String(s.num || "–").padStart(3, "0")}</td>
+      <td><b>${esc(s.name || "(no name yet)")}</b><div class="sub">${esc(s.owner || "")}</div><div class="sub">${esc(s.code)} · ${when(s.created)}</div></td>
+      <td><span class="pill ${esc(s.status)}">${esc(s.status)}</span>${s.site?.paused ? ` <span class="pill failed">paused</span>` : ""}${s.archived ? ` <span class="pill draft">archived</span>` : ""}
+        ${s.status === "draft" ? `<div class="sub">${s.copyOf ? `copy of ${String(s.copyOf).padStart(3, "0")}, ` : ""}at ${esc(s.lastStep || "start")}</div>` : ""}
+        ${s.site?.url ? `<div class="sub"><a href="${esc(s.site.url)}" target="_blank">${esc(s.site.url.replace(/^https?:\/\//, ""))}</a></div>` : ""}
+        ${s.site?.error ? `<div class="sub bad" title="${esc(s.site.error)}">launch error</div>` : ""}</td>
+      <td><div class="vers">${planTile(s)}${(s.versions || []).map((v) => verTile(s, v, art)).join("") || (s.planStatus ? "" : `<span class="sub">–</span>`)}</div></td>
+      <td>${mins(total)}${slow ? `<div class="sub">most: ${esc(slow[0])}</div>` : ""}</td>
+      <td>${s.cost ? `<details class="pop"><summary>${usd(s.cost.value || 0)}</summary><div class="pop-panel"><div class="cost"><b>Value ${usd(s.cost.value || 0)}</b> all time · ${usd(s.cost.valueMonth || 0)} this month<br><b>Out of pocket ${usd(s.cost.outOfPocketMonth || 0)}</b> this month</div><hr style="border:0;border-top:1px solid var(--line);margin:8px 0">${costCell(s.cost)}</div></details>` : "–"}${s.cost?.outOfPocketMonth >= 0.01 ? `<div class="sub bad">${usd(s.cost.outOfPocketMonth)} out of pocket</div>` : ""}</td>
+      <td>${s.survey ? `<span class="felt">${esc(s.survey.felt || "?")}</span>${s.survey.text ? `<div class="sub clip" title="${esc(s.survey.text)}">${esc(s.survey.text)}</div>` : ""}` : `<span class="sub">–</span>`}</td>
+      <td class="acts">${primary}<details class="pop menu"><summary aria-label="More">•••</summary><div class="pop-panel">${menu}</div></details></td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted">No runs yet.</td></tr>`}</table>
+
+  <h2>Live apps: latest daily counts</h2>
+  <div class="grid">${Object.values(latestUsage).map((u) => `<div class="card"><b>${esc(u.app)}</b> <span class="muted">${esc(u.day)}</span>
+    <p class="muted" style="margin:6px 0 0">Members: ${esc(JSON.stringify(u.members))}<br>Signed in ever: ${u.signedInEver} · active last 7 days: ${u.activeLast7}<br>
+    Plans: ${esc(JSON.stringify(u.events))}<br>RSVPs ${u.rsvps} · votes ${u.votes} · messages ${u.comments} (${u.commentsLast7} this week)<br>
+    Lists: ${esc(JSON.stringify(u.items))} · bed claims ${u.bedClaims}<br>Announcements ${u.announcements} · phones with notifications ${u.pushDevices} · surveys ${u.surveys}</p></div>`).join("") || `<p class="muted">No reports yet.</p>`}</div>
+
+  <h2>Feedback</h2>
+  <div class="grid">${d.inbox.feedback.map((f) => `<div class="card"><b>${esc(f.app)}</b> <span class="muted">${when(f.at)} · ${esc(f.role)} · ${esc(f.page)}</span><p class="quote">${esc(f.text)}</p></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <h2>After-event surveys</h2>
+  <div class="grid">${d.inbox.survey.map((f) => `<div class="card"><b>${esc(f.app)}</b> <span class="muted">${when(f.at)} · ${esc(f.eventType)} · ${f.days ?? "?"} days after</span>
+    <p>Would pay $99: <b>${esc(f.pay || "–")}</b></p><p class="quote"><span class="muted">Helped:</span> ${esc(f.helped)}\n<span class="muted">Missing:</span> ${esc(f.missing)}</p></div>`).join("") || `<p class="muted">None yet.</p>`}</div>
+  <h2>Errors</h2>
+  <table><tr><th>When</th><th>App</th><th>Error</th><th>Where</th></tr>
+  ${d.inbox.error.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.app)}</td><td>${esc(e.message)}</td><td class="muted">${esc(e.page)} ${esc(e.where)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">None.</td></tr>`}</table>`;
+  restoreSects();
+}
+$("keyform").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("mp_admin", $("key").value.trim()); load(); });
+document.addEventListener("submit", async (e) => {
+  if (e.target.id === "lookform") {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)); f.sketch = Boolean(f.sketch);
+    try { await api("admin/looks", { method: "POST", body: JSON.stringify(f) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  if (e.target.id === "coverform") {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector("button");
+    btn.disabled = true; btn.textContent = "Uploading…";
+    try {
+      const body = Object.fromEntries([...fd].filter(([k]) => k !== "file"));
+      body.image = await toJpeg(fd.get("file"));
+      await api("admin/covers", { method: "POST", body: JSON.stringify(body) }); load();
+    } catch (err) { alert(err.message); btn.disabled = false; btn.textContent = "Add picture"; }
+    return;
+  }
+  if (e.target.id !== "codeform") return;
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try { const r = await api("admin/codes", { method: "POST", body: JSON.stringify(f) }); await load(); if (r.code) sendBox(r.code, f.label || ""); } catch (err) { alert(err.message); }
+});
+// Send a code: email goes out from Make Plans; Text opens your phone's messages with it filled in; Copy for anywhere else.
+const inviteLink = (code) => `${location.origin}/makeplans?code=${encodeURIComponent(code)}`;
+const inviteText = (code, name) => `Hi${name ? ` ${name.split(/\s+/)[0]}` : ""}! Want to try Make Plans? It sets up a little planning app for your group.
+
+1. Open ${inviteLink(code)}
+2. Your code: ${code}
+3. Answer a few questions, about 10 minutes. Skip anything you like.
+
+You'll get an email when your app is ready.
+
+Rachel`;
+function sendBox(code, name) {
+  let d = document.getElementById("sendbox");
+  if (!d) { d = document.createElement("dialog"); d.id = "sendbox"; document.body.append(d); }
+  d.innerHTML = `<h3 style="margin:0 0 10px">Send ${esc(code)}</h3>
+    <div class="row" style="margin-bottom:8px"><input id="sbname" placeholder="Name" style="flex:1;min-width:120px"><input id="sbto" placeholder="Email or phone" style="flex:2;min-width:180px"></div>
+    <textarea id="sbmsg" style="min-height:190px;font:14px/1.45 system-ui,sans-serif"></textarea>
+    <div class="row" style="margin-top:10px"><button type="button" id="sbemail">Email</button><button type="button" id="sbtext">Text</button><button type="button" class="quiet" id="sbcopy">Copy</button><span style="flex:1"></span><button type="button" class="quiet" id="sbclose">Close</button></div>
+    <p id="sbnote" class="small muted" style="margin:8px 0 0"></p>`;
+  const nm = d.querySelector("#sbname"), to = d.querySelector("#sbto"), msg = d.querySelector("#sbmsg"), note = d.querySelector("#sbnote");
+  nm.value = name; msg.value = inviteText(code, name);
+  let edited = false;
+  msg.oninput = () => { edited = true; };
+  nm.oninput = () => { if (!edited) msg.value = inviteText(code, nm.value.trim()); };
+  const log = (via) => api(`admin/codes/${code}/send`, { method: "POST", body: JSON.stringify({ via, to: to.value.trim(), name: nm.value.trim(), message: msg.value }) });
+  d.querySelector("#sbemail").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Sending…";
+    try { await log("email"); note.textContent = `Emailed ${to.value.trim()}.`; b.textContent = "Sent"; load(); }
+    catch (err) { note.textContent = err.message; b.disabled = false; b.textContent = "Email"; }
+  };
+  d.querySelector("#sbtext").onclick = () => {
+    const phone = to.value.replace(/[^\d+]/g, "");
+    location.href = `sms:${phone}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(msg.value)}`;
+    log("text").then(load).catch(() => {});
+    note.textContent = "Opened your messages app. On a computer without one, use Copy.";
+  };
+  d.querySelector("#sbcopy").onclick = async () => { await navigator.clipboard.writeText(msg.value).catch(() => {}); note.textContent = "Copied."; };
+  d.querySelector("#sbclose").onclick = () => d.close();
+  d.showModal(); (name ? to : nm).focus();
+}
+let SHOW_ARCHIVED = false;
+// Collapsible sections remember open/closed (by their heading) across refreshes.
+const sectKey = (d) => "mp_sect_" + (d.querySelector("summary h2")?.firstChild?.textContent || "").trim();
+document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("sect")) sessionStorage.setItem(sectKey(e.target), e.target.open ? "1" : "0"); }, true);
+function restoreSects() { for (const d of document.querySelectorAll("details.sect")) { const v = sessionStorage.getItem(sectKey(d)); if (v) d.open = v === "1"; } }
+document.addEventListener("change", (e) => { if (e.target.id === "showArchived") { SHOW_ARCHIVED = e.target.checked; load(); } });
+document.addEventListener("click", (e) => {
+  for (const m of document.querySelectorAll("details.pop[open]")) if (!m.contains(e.target) || e.target.closest(".pop-panel button")) m.open = false;
+}, true);
+document.addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del && confirm(`Delete code ${del.dataset.del}?`)) { await api(`admin/codes/${del.dataset.del}`, { method: "DELETE" }); load(); }
+  const lk = e.target.closest("[data-look]");
+  if (lk) {
+    const l = LOOKS_CACHE.find((x) => x.key === lk.dataset.look);
+    try { await api("admin/looks", { method: "POST", body: JSON.stringify({ ...l, status: lk.dataset.to }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const le = e.target.closest("[data-lookedit]");
+  if (le) {
+    const l = LOOKS_CACHE.find((x) => x.key === le.dataset.lookedit), f = document.getElementById("lookform");
+    for (const k of ["key", "name", "style", "badge", "sticker"]) f.elements[k].value = l[k] || "";
+    f.elements.sketch.checked = Boolean(l.sketch);
+    document.getElementById("lookbox").open = true; f.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const cv = e.target.closest("[data-cover]");
+  if (cv) { try { await api(`admin/covers/${cv.dataset.cover}`, { method: "PATCH", body: JSON.stringify({ active: cv.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); } return; }
+  const cd = e.target.closest("[data-coverdel]");
+  if (cd && confirm("Delete this picture from the library?")) { try { await api(`admin/covers/${cd.dataset.coverdel}`, { method: "DELETE" }); load(); } catch (err) { alert(err.message); } return; }
+  const sd = e.target.closest("[data-send]");
+  if (sd) { sendBox(sd.dataset.send, sd.dataset.name || ""); return; }
+  const er = e.target.closest("[data-err]");
+  if (er) {
+    let d = document.getElementById("errbox");
+    if (!d) { d = document.createElement("dialog"); d.id = "errbox"; document.body.append(d); }
+    d.innerHTML = `<h3 style="margin:0 0 8px">${er.dataset.v === "plan" ? "Planning" : `Version ${er.dataset.v}`} failed</h3><textarea readonly></textarea>
+      <div class="row" style="margin-top:10px"><button type="button" id="errcopy">Copy</button><button type="button" class="quiet" id="errclose">Close</button></div>`;
+    d.querySelector("textarea").value = er.dataset.err;
+    d.querySelector("#errcopy").onclick = async () => { await navigator.clipboard.writeText(er.dataset.err).catch(() => {}); d.querySelector("#errcopy").textContent = "Copied"; };
+    d.querySelector("#errclose").onclick = () => d.close();
+    d.showModal(); d.querySelector("textarea").select();
+    return;
+  }
+  const ex = e.target.closest("[data-export]");
+  if (ex) {
+    ex.disabled = true;
+    try {
+      const d = await api(`admin/run/${ex.dataset.export}`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: "application/json" }));
+      Object.assign(document.createElement("a"), { href: url, download: `makeplans-run-${ex.dataset.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json` }).click();
+    } catch (err) { alert(err.message); }
+    ex.disabled = false;
+  }
+  const dr = e.target.closest("[data-draw]");
+  if (dr) {
+    dr.disabled = true;
+    try { await api(`admin/draw/${dr.dataset.draw}`, { method: "POST" }); dr.textContent = "Drawing… (refresh in 2–3 min)"; }
+    catch (err) { alert(err.message); dr.disabled = false; }
+  }
+  const pz = e.target.closest("[data-pause]");
+  if (pz) {
+    const on = pz.dataset.on === "1";
+    if (on && !confirm("Pause this app? Everyone sees a 'paused' notice within about a minute. Nothing is deleted; Resume turns it back on.")) return;
+    try { await api(`admin/pause/${pz.dataset.pause}`, { method: "POST", body: JSON.stringify({ on }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const arc = e.target.closest("[data-archive]");
+  if (arc) {
+    try { await api(`admin/archive/${arc.dataset.archive}`, { method: "POST", body: JSON.stringify({ on: arc.dataset.on === "1" }) }); load(); } catch (err) { alert(err.message); }
+    return;
+  }
+  const ow = e.target.closest("[data-owner]");
+  if (ow) {
+    const email = prompt(`Organizer email${ow.dataset.live === "1" ? " (the app redeploys to apply it: one deploy, 15 credits)" : ""}:`, ow.dataset.email || "");
+    if (!email || email === ow.dataset.email) return;
+    try { const r = await api(`admin/owner/${ow.dataset.owner}`, { method: "POST", body: JSON.stringify({ email }) }); load(); if (r.relaunching) alert("Saved. Relaunching; the new address gets the link when it's done."); }
+    catch (err) { alert(err.message); }
+    return;
+  }
+  const lg = e.target.closest("[data-log]");
+  if (lg) { alert(lg.dataset.log || "(empty)"); return; }
+  const cpy = e.target.closest("[data-copy]");
+  if (cpy) {
+    // Opens the copy in the questionnaire (new tab) on its review screen; nothing is drawn until Send.
+    const tab = window.open("about:blank", "_blank");
+    try { const r = await api(`admin/copy/${cpy.dataset.copy}`, { method: "POST", body: "{}" }); if (tab) tab.location = r.url; else location.href = r.url; load(); }
+    catch (err) { tab?.close(); alert(err.message); }
+    return;
+  }
+  const rl = e.target.closest("[data-relaunch]");
+  if (rl && confirm("Start the launcher again for this run? (A deploy costs 15 Netlify credits.)")) {
+    rl.disabled = true;
+    try { await api(`admin/relaunch/${rl.dataset.relaunch}`, { method: "POST" }); rl.textContent = "Launching… (refresh in ~5 min)"; }
+    catch (err) { alert(err.message); rl.disabled = false; }
+  }
+});
+load();
+</script>
+</body>
+</html>

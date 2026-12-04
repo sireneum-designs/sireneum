@@ -25,6 +25,9 @@
   section[data-step] { display: none; animation: in .25s ease; }
   section[data-step].here { display: block; }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  .tiles.two { grid-template-columns: 1fr 1fr; }
+  .tiles.two .tile { min-height: 170px; padding: 16px 12px; font-size: 17px; }
+  .tiles.two .tile small { font-size: 13px; line-height: 1.35; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 10px; }
   .tile { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 100px; padding: 10px 6px; border-radius: var(--r);
     border: 1.5px solid var(--line); background: var(--card); cursor: pointer; font: 500 14px/1.15 Inter, sans-serif; color: var(--ink); text-align: center; }
@@ -114,53 +117,93 @@
   .own .cond[hidden], #custom-colors[hidden] { display: none; }
   .tz { color: var(--muted); font-size: 14px; margin-top: -4px; }
   .cond[hidden] { display: none; }
+  .resumed { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 10px 14px; }
+  .resumed .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+  /* "TBD" ticks under the first plan's dates and place */
+  .tbd { display: inline-flex; align-items: center; gap: 8px; margin: -6px 0 14px; font-size: 15px; color: var(--muted); cursor: pointer; }
+  .tbd input { width: 20px; height: 20px; min-height: 20px; margin: 0; accent-color: var(--ink); }
+  input:disabled { opacity: .45; }
+  /* Beta code, terms */
+  .note { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--r); padding: 4px 16px; margin: 14px 0; }
+  .note summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+  .note ul { padding-left: 20px; margin: 0 0 12px; } .note li { margin: 6px 0; } .note h3 { font-size: 15px; margin: 16px 0 4px; }
+  .agree { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; font-size: 15px; }
+  .agree input { width: 22px; min-height: 22px; height: 22px; margin-top: 1px; flex-shrink: 0; accent-color: var(--ink); }
+  .code-in { font: 600 22px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+  /* Drawings */
+  .vers { display: grid; gap: 14px; }
+  .ver { border: 1.5px solid var(--line); border-radius: calc(var(--r) + 4px); background: #fff; padding: 12px; display: grid; gap: 10px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .ver[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .ver .scene { width: 100%; aspect-ratio: 400 / 270; object-fit: contain; display: block; }
+  .ver .pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
+  .ver .pair2 img { width: 100%; max-height: 180px; object-fit: contain; }
+  .ver .meta { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+  .ver .meta b { color: var(--ink); font-weight: 600; }
+  .ver .pick { font: 600 12px/1 Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+  .ver.wait { cursor: default; min-height: 190px; place-items: center; text-align: center; color: var(--muted); }
+  .ver.wait .pencil { animation: wob 1.2s ease-in-out infinite; } @keyframes wob { 50% { transform: rotate(-14deg) translateX(6px); } }
+  .ver.bad { cursor: default; color: #B3412A; text-align: center; }
+  .again { width: 100%; margin-top: 14px; min-height: 52px; border-radius: var(--r); border: 1.5px dashed var(--taupe); background: none; font: 600 15px Inter, sans-serif; color: var(--ink); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .again:disabled { opacity: .45; cursor: default; }
+  .felt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .felt button { min-height: 52px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--card); font: 500 15px Inter, sans-serif; color: var(--ink); cursor: pointer; }
+  .felt button[aria-pressed="true"] { border-color: var(--ink); background: var(--go-soft); box-shadow: inset 0 0 0 1px var(--ink); }
+  .sum .thumbs { display: flex; gap: 8px; align-items: center; } .sum .thumbs img { height: 54px; }
+  .pic-key{list-style:none;margin:2px 0 10px;padding:0;display:grid;gap:6px;font-size:13px;line-height:1.35}
+  .pic-key li{display:flex;gap:8px;align-items:flex-start}
+  .pic-key svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;opacity:.75;margin-top:1px}
 </style>
 </head>
 <body>
 <main id="m">
   <div class="bar" id="bar" aria-hidden="true"></div>
 
+  <section data-step="code">
+    <h1>Let's make plans</h1>
+    <p class="hint">Set up a private planning app for your group, drawn just for you. About 10 minutes.</p>
+    <label class="f">Beta code<input id="code" class="code-in" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC-123"></label>
+    <details class="note" open><summary>About the beta</summary><div id="beta-note"></div></details>
+    <details class="note"><summary>Terms</summary><div id="terms"></div></details>
+    <label class="agree"><input type="checkbox" id="agree"><span>I agree to the terms, and I have the right to use any pictures I upload.</span></label>
+  </section>
+
   <section data-step="who">
     <h2><span class="n">1</span>Your group</h2>
-    <p class="hint">Name it and pick its mark. The mark becomes your app's icon.</p>
+    <p class="hint">Name it and pick a mark.</p>
     <label class="f">Group name<input id="name" maxlength="40" placeholder="The Rivera Family" autocomplete="off"></label>
     <div class="emojis" id="emojis" role="group" aria-label="Mark"></div>
     <p class="sub">How many people?</p>
     <div class="tiles" id="size" data-one></div>
   </section>
 
-  <section data-step="what">
-    <h2><span class="n">2</span>What you'll plan</h2>
-    <p class="hint">Tap all that apply.</p>
-    <div class="tiles" id="types"></div>
+  <section data-step="setup">
+    <h2><span class="n">2</span>Your look</h2>
+    <p class="hint">Pick how you'd like your app's look made.</p>
+    <div class="tiles two" id="setup" data-one></div>
   </section>
 
   <section data-step="feel">
     <h2><span class="n">3</span>The feel</h2>
-    <p class="hint">Fill in the blanks. Any words work.</p>
+    <p class="hint">Fill in any blanks you like, or skip this whole page: we'll create a look for you either way.</p>
     <div class="madlibs">
       <label class="blank"><span>When I imagine our time together, it feels…</span><textarea id="ml-0" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
       <label class="blank"><span>This group feels like…</span><textarea id="ml-1" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
       <label class="blank"><span>If our plans had a weather report, it would say…</span><textarea id="ml-2" rows="2" maxlength="80" placeholder="Type anything"></textarea></label>
     </div>
-    <p class="sub">Inspiration (optional)</p>
-    <p class="hint" style="margin-top:-4px">Up to 2 pictures: a place, a color, a mood.</p>
+    <p class="sub">Pictures (optional)</p>
+    <p class="hint" style="margin-top:-4px">Up to 2 pictures. Only use pictures you have the right to share.</p>
+    <ul class="pic-key">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg><span><b>Photo of your group:</b> used as-is, just cropped and framed.</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.6L20 9.5l-4.4 3.8 1.4 5.9L12 16.1 7 19.2l1.4-5.9L4 9.5l5.8-.9z"/></svg><span><b>Art, memes, mood pictures:</b> inspiration only, not copied into your app.</span></li>
+    </ul>
     <div class="pics" id="pics">
       <label class="pic" data-i="0"><input type="file" accept="image/*" id="pic-0" hidden><span class="pic-in" id="pic-in-0"></span></label>
       <label class="pic" data-i="1"><input type="file" accept="image/*" id="pic-1" hidden><span class="pic-in" id="pic-in-1"></span></label>
     </div>
   </section>
 
-  <section data-step="trip">
-    <h2><span class="n">4</span>For trips</h2>
-    <p class="hint">What should a trip help with?</p>
-    <div class="tiles" id="steps"></div>
-    <p class="sub">Extras</p>
-    <div class="tiles" id="extras"></div>
-  </section>
-
   <section data-step="look">
-    <h2><span class="n">5</span>The look</h2>
+    <h2><span class="n">4</span>The look</h2>
     <div class="phone" aria-hidden="true"><div class="ph" id="ph">
       <span class="k" id="ph-k">Our planner</span><span class="h">Hi, Sam</span>
       <div class="c"><span class="ic" data-ico="rooms"></span><span><b>Pick a bed</b>Lake week</span></div>
@@ -197,7 +240,7 @@
   </section>
 
   <section data-step="web">
-    <h2><span class="n">6</span>Web address</h2>
+    <h2><span class="n">5</span>Web address</h2>
     <p class="hint">Both work the same.</p>
     <div class="tiles wide" id="domain" data-one></div>
     <label class="f cond" id="domain-want" hidden>Address you'd like<input id="domainName" maxlength="60" placeholder="riverafamily.com" autocapitalize="off"></label>
@@ -205,19 +248,21 @@
   </section>
 
   <section data-step="first">
-    <h2><span class="n">7</span>First plan</h2>
-    <p class="hint">We'll set it up so it's ready on day one. Skip anything you don't know.</p>
+    <h2><span class="n">6</span>First plan</h2>
+    <p class="hint">Skip any TBD details. You can add these later.</p>
     <label class="f">What<input id="evTitle" maxlength="80" placeholder="Lake week 2027"></label>
     <div class="row"><label class="f">From<input id="evStart" type="date"></label><label class="f">To<input id="evEnd" type="date"></label></div>
+    <label class="tbd"><input type="checkbox" id="datesTbd">Dates TBD</label>
     <label class="f">Where<input id="evWhere" maxlength="200" placeholder="Town, or the rental's address"></label>
-    <p class="sub">Who's invited? (optional)</p>
+    <label class="tbd"><input type="checkbox" id="whereTbd">Place TBD</label>
+    <p class="sub">Who's invited?</p>
     <p class="hint" style="margin-top:-4px">People you add here can sign in right away, no approval needed. Anyone else can ask to join later.</p>
     <div class="people" id="people"></div>
     <button type="button" class="addrow" id="add-person"><span id="ico-plus"></span>Another person</button>
   </section>
 
   <section data-step="you">
-    <h2><span class="n">8</span>You</h2>
+    <h2><span class="n">7</span>You</h2>
     <p class="hint">You'll be the organizer. Add anyone else who should be one too.</p>
     <label class="f">Your name<input id="you" maxlength="40" autocomplete="name"></label>
     <label class="f">Your email<input id="email" type="email" inputmode="email" autocomplete="email"></label>
@@ -233,18 +278,21 @@
     <p class="err" id="err" role="alert"></p>
   </section>
 
+  <section data-step="survey">
+    <h2>One last thing</h2>
+    <p class="hint">Sent! We'll email you when your app is ready. Meanwhile: how was this?</p>
+    <p class="sub">How long did it feel like it took?</p>
+    <div class="felt" id="felt"></div>
+    <label class="f" style="margin-top:22px">Anything confusing, missing or great? (optional)<textarea id="fb" maxlength="4000"></textarea></label>
+  </section>
+
   <section data-step="sent" class="done">
     <div class="big" id="ico-done"></div>
     <h1>Got it!</h1>
-    <p class="hint">We'll email you a link to your planner soon.</p>
+    <p class="hint">We'll email you when your app is ready. Thank you for testing it.</p>
   </section>
 </main>
 
-<!-- Netlify Forms finds this static copy at deploy time; the page submits the same fields with fetch. -->
-<form name="planner-setup" data-netlify="true" netlify-honeypot="bot" enctype="multipart/form-data" hidden>
-  <input name="group"><input name="email"><input name="summary"><textarea name="answers"></textarea><input name="bot">
-  <input type="file" name="inspiration1"><input type="file" name="inspiration2">
-</form>
 
 <nav class="nav"><div><button class="back" id="back" type="button" hidden>Back</button><button class="go" id="next" type="button">Next</button></div></nav>
 
