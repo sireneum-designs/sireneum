@@ -159,8 +159,7 @@ export default async (req: Request) => {
       `${error}\n\nRun ${id} · ${s.answers?.owner?.email || "?"} · code ${s.code}\nAdmin: ${site(s)}/makeplans/admin/  (after fixing, use "Draw a version" on their run)`)
   }
   await readyCheck()
-  }
-  // When the last one finishes: one email with the review & launch link.
+  // When the last one finishes: one email with the review & launch link. (Inside job_, where load/site live.)
   async function readyCheck() {
   const now = await load()
   if (now.status === "submitted" && !now.readyNotified && now.versions.every(finished)) {
@@ -171,6 +170,7 @@ export default async (req: Request) => {
       `Drawings: ${done.map((x: any) => `v${x.n} "${x.title || x.concept}"`).join(", ") || "none"}${now.versions.some((x: any) => x.status === "failed") ? " (some failed: see the admin page)" : ""}.`,
       ``, `Review and launch: ${site(now)}/api/makeplans/approve?id=${id}&t=${now.approveToken}`,
     ].join("\n"))
+  }
   }
   }
 }
