@@ -299,6 +299,8 @@ async function launched(req: Request, id: string, body: any) {
   const s = await getSub(id)
   if (!s) return err("Not found", 404)
   const at = new Date().toISOString()
+  // A duplicate launcher that started after this run went live must not mark it failed.
+  if (!body.ok && s.status === "live") { s.log.push(`ignored a late launcher failure: ${String(body.error || "").slice(0, 120)}`); await putSub(s); return json({ ok: true, ignored: true }) }
   if (s.archived) {
     // Archived while the launcher was running: keep what it made on record, change nothing else.
     s.site = { ...s.site, ...(body.url ? { url: String(body.url) } : {}), ...(body.netlify ? { netlify: String(body.netlify) } : {}), ...(body.neon ? { neon: String(body.neon) } : {}) }
